@@ -56,7 +56,7 @@ def get_move(move_db: dict, name: str) -> dict:
     # 2-1 將 metadata 放在第 8 欄，欄位之間以分號分隔。
     # 同時兼容未來改成以 | 分欄的格式。
     meta = {}
-    for raw_field in p[6:]
+    for raw_field in p[6:]:
         for field in raw_field.split(';'):
             if '=' in field:
                 k, v = field.split('=', 1)
