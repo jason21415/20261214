@@ -70,12 +70,12 @@ def get_move(move_db: dict, name: str) -> dict:
             'condition':meta.get('condition','')}
 
 def get_effective_power(info: dict, condition_probability=None) -> float:
-    if info['pmin'] > 0 and info['pmax'] >= info['pmin']:
-        return (info['pmin'] + info['pmax']) / 2.0
+    # 條件型威力不可當成隨機區間平均；機率未知時只採基本威力。
     if info['condition'] and info['pmax'] > info['power']:
         if condition_probability is not None:
-            return info['power'] + (info['pmax'] - info['power']) * max(0.0,min(1.0,condition_probability))
+            return info['power'] + (info['pmax'] - info['power']) * max(0.0, min(1.0, condition_probability))
         return info['power']
+    # 純隨機浮動威力採上下限算術平均。
     if info['pmin'] > 0 and info['pmax'] >= info['pmin']:
         return (info['pmin'] + info['pmax']) / 2.0
     return info['power']
