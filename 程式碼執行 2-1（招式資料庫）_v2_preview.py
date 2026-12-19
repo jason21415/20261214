@@ -140,7 +140,7 @@ RAW_ATK_MOVES_A = {
     "垃圾射擊": "毒|物理|144|26|2.6||dur=0|accuracy=80%;hits=1;duration=0;interval=0;pmin=120;pmax=168;condition=遠程單體的物理攻擊。 30% 機率讓目標中毒。 目標中毒時造成 ×1.4 傷害。", "污泥炸彈": "毒|特殊|90|20|1.4||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=", "污泥波": "毒|特殊|95|23|1.8||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=",
     "重踏": "地面|物理|75|19|1.8||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=60;pmax=90;condition=自身周圍 360° 範圍的物理攻擊。 目標的速度 -1 級。", "挖洞": "地面|物理|80|22|1.8||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=", "直衝鑽": "地面|物理|80|22|2.2||dur=0|accuracy=95%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=",
     "地震": "地面|物理|120|35|2.2||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=100;pmax=140;condition=自身周圍 360° 範圍的物理攻擊。 攻擊周圍全部；對挖洞中的目標1.4倍。", "泥巴射擊": "地面|特殊|60|16|1.4||dur=0|accuracy=90%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=", "大地之力": "地面|特殊|90|24|2.2||dur=0|accuracy=100%;hits=1;duration=0;interval=0;pmin=;pmax=;condition=",
-    "泥巴炸彈": "地面|特殊|70|18|1.8|debuff_def",
+    "泥巴炸彈": "地面|特殊|70|18|1.8|",
 }
 
 RAW_ATK_MOVES_B = {
@@ -177,13 +177,16 @@ def _apply_rules(db: dict) -> dict:
             parts.append("")
         m_type, cat, pwr, sp_cost, cd_str, tag = [p.strip() for p in parts[:6]]
         cd_val = float(cd_str) if cd_str else 1.0
-        dur = 0
+        extras = [p.strip() for p in parts[6:] if p.strip()]
+        existing_dur = next((x.split("=", 1)[1] for x in extras if x.startswith("dur=")), "0")
+        dur = int(float(existing_dur or 0))
         if name in WEATHER_SET or tag == "weather":
             cd_val = 45.0
             dur = 30
         elif cat == "變化" and tag in SELF_BUFF_TAGS:
             dur = 30
-        cleaned[name] = f"{m_type}|{cat}|{pwr}|{sp_cost}|{cd_val}|{tag}|dur={dur}"
+        meta = [x for x in extras if not x.startswith("dur=")]
+        cleaned[name] = f"{m_type}|{cat}|{pwr}|{sp_cost}|{cd_val}|{tag}|dur={dur}" + ("|" + "|".join(meta) if meta else "")
     return cleaned
 
 
