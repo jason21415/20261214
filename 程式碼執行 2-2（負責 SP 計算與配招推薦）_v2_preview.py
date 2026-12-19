@@ -199,6 +199,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     wb_name = next((b for b in WORLD_BOSS_DB if b != target and (b in opp_target or (b in query and ('打' in query or '世界王' in query)))), "")
     battle_mode = "世界王" if ('世界王' in query or wb_name) else ("PvP" if any(k in query.upper() for k in ("PVP", "LMS", "WOP")) else "PvE")
     user_item, boosted_type = ("先制之爪", "") if '先制之爪' in query else next(((k, v) for k, v in TYPE_BOOST_ITEMS.items() if k in query), (next((i for i in OTHER_SPECIFIED_ITEMS if i in query), ""), ""))
+    if not user_item:
+        user_item = "先制之爪"
 
     poke_context = '\n'.join([s.strip() for s in re.split(r'(?=- 【資料來源：)', context) if re.search(rf'【寶可夢：\s*{re.escape(target)}\s*】', s)])
     opp_context = '\n'.join([s.strip() for s in re.split(r'(?=- 【資料來源：)', context) if opp_target and re.search(rf'【寶可夢：\s*{re.escape(opp_target)}\s*】', s)])
