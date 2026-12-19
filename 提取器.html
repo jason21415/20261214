@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>寶可夢招式庫壓縮提取器</title>
+<style>
+  body { font-family: sans-serif; max-width: 900px; margin: 30px auto; padding: 0 20px; background: #1e1e2e; color: #cdd6f4; }
+  .box { background: #313244; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+  button { background: #89b4fa; color: #11111b; border: none; padding: 10px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-right: 10px; }
+  textarea { width: 100%; height: 350px; background: #181825; color: #a6e3a1; border: 1px solid #45475a; border-radius: 6px; padding: 10px; font-family: monospace; font-size: 13px; box-sizing: border-box; }
+  .stat { color: #f9e2af; font-weight: bold; margin: 10px 0; }
+</style>
+</head>
+<body>
+  <h2>⚡ 寶可夢可學招式庫 壓縮提取器</h2>
+  <div class="box">
+    <input type="file" id="fileInput" accept=".md,.txt" />
+    <button onclick="copyOut()">一鍵複製結果</button>
+    <button onclick="downloadOut()">下載 .txt 檔案</button>
+    <div id="stat" class="stat">請選擇您的 寶可夢可學習技能.md 檔案...</div>
+  </div>
+  <textarea id="output" placeholder="轉換後的 Python 字典鍵值對將顯示在這裡..."></textarea>
+
+<script>
+const VALID_MOVES = new Set([
+  '鎖定','蓄力','自我再生','羽棲','生蛋','喝牛奶','偷懶','回復指令','晨光','光合作用','月光',
+  '劍舞','詭計','破殼','換檔','螢火','龍之舞','蝶舞','健美','冥想',
+  '大晴天','求雨','沙暴','冰雹','電氣場地','青草場地','薄霧場地','精神場地',
+  '精神擊破','神聖之火','Ｖ熱焰','青焰','根源波動','雷擊','斷崖之劍','畫龍點睛','氣旋攻擊','亞空裂斬','時光咆哮',
+  '抓','撞擊','電光一閃','劈開','硬撐','頭錘','二連擊','神速','泰山壓頂','猛撞','報恩','捨身衝撞','終極衝擊',
+  '高速星星','三重攻擊','巨聲','吵鬧','爆音波','破壞光線','蓄能焰襲','火焰輪','火焰拳','閃焰衝鋒','火花',
+  '噴射火焰','熱風','大字爆炎','過熱','水流噴射','攀瀑','飛水手裡劍','蟹鉗錘','貝殼刃','水流尾','水槍',
+  '水之波動','泡沫光線','熱水','衝浪','水炮','加農水炮','藤鞭','飛葉快刀','葉刃','種子炸彈','木槌',
+  '強力鞭打','魔法葉','億萬吸取','能量球','終極吸取','飛葉風暴','日光束','雷電拳','交錯閃電','瘋狂伏特',
+  '電擊','電擊波','十萬伏特','伏特替換','放電','打雷','冰礫','冰凍拳','冰柱墜擊','細雪','冰凍之風',
+  '冷凍乾燥','冰凍光束','暴風雪','音速拳','碎岩','劈瓦','吸取拳','聖劍','蠻力','近身戰','飛膝踢',
+  '波導彈','真氣彈','毒針','十字毒刃','毒擊','垃圾射擊','污泥炸彈','污泥波','重踏','挖洞','直衝鑽',
+  '地震','泥巴射擊','泥巴炸彈','大地之力','翅膀攻擊','燕返','勇鳥猛攻','空氣斬','暴風','吸血','蟲咬',
+  '急速折返','十字剪','超級角擊','蟲鳴','岩石封鎖','岩崩','岩石爆擊','雙刃頭錘','尖石攻擊','原始之力',
+  '力量寶石','意念頭錘','念力','幻象光線','精神強念','精神衝擊','影子偷襲','暗影爪','暗影潛襲',
+  '禍不單行','暗影球','龍爪','逆鱗','龍息','龍之波動','流星群','咬住','出奇一擊','暗襲要害','咬碎',
+  '突襲','拍落','惡之波動','子彈拳','金屬爪','鐵頭','彗星拳','加農光炮','嬉鬧','吸取之吻','魔法閃耀','月亮之力'
+]);
+
+document.getElementById('fileInput').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    const buf = evt.target.result;
+    let text = new TextDecoder('utf-8').decode(buf);
+    if ((text.match(/\uFFFD/g) || []).length > 5) {
+      const u16 = new TextDecoder('utf-16le').decode(buf);
+      text = u16.includes('可學') ? u16 : new TextDecoder('big5').decode(buf);
+    }
+
+        const lines = text.split(/\r?\n/);
+    const out = [];
+    for (const line of lines) {
+      const m = line.match(/^\s*'([^']+)'\s*:\s*'([^']+)'/);
+      if (m) {
+        const curName = m[1].trim();
+        const moves = m[2].split(/[、,，]/).map(s => s.trim()).filter(s => VALID_MOVES.has(s));
+        if (moves.length > 0) {
+          out.push(`        '${curName}': '${moves.join('、')}',`);
+        }
+      }
+    }
+    const res = out.join('\n');
+    document.getElementById('output').value = res;
+    document.getElementById('stat').innerText = `✅ 提取完成！共識別 ${out.length} 隻寶可夢，壓縮後總字數：${res.length.toLocaleString()} 字`;
+
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+function copyOut() {
+  const el = document.getElementById('output');
+  el.select();
+  document.execCommand('copy');
+  alert('已複製到剪貼簿！');
+}
+
+function downloadOut() {
+  const blob = new Blob([document.getElementById('output').value], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'learnset_db_compressed.txt';
+  a.click();
+}
+</script>
+</body>
+</html>
