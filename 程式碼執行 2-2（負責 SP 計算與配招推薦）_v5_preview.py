@@ -230,6 +230,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             info, name, tag = sk['info'], sk['name'], sk['info']['tag']
             if t < sk['next_t']:
                 continue
+            # 有治療技能時，非治療技能不得動用 40% 治療安全預留。
+            if not sk['healing'] and cur_sp - info['sp'] < reserve_sp:
+                continue
 
             if sk['healing']:
                 if damage_since_heal <= 0 or cur_sp < info['sp']:
@@ -254,7 +257,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     wait_to_core = max(0.0, core['next_t'] - t)
                     recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
                     projected_sp = cur_sp - info['sp'] + recoverable_time * 5.0 * claw_mult
-                    if projected_sp + 1e-9 < core_sp:
+                    if projected_sp + 1e-9 < core_sp + reserve_sp:
                         continue
             elif sk['prio'] == 2:
                 if cur_sp < info['sp']:
@@ -270,7 +273,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 wait_to_core = max(0.0, core['next_t'] - t)
                 recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
                 projected_sp = cur_sp - info['sp'] + recoverable_time * 5.0 * claw_mult
-                if projected_sp + 1e-9 < core_sp:
+                if projected_sp + 1e-9 < core_sp + reserve_sp:
                     continue
 
             cur_sp -= info['sp']
