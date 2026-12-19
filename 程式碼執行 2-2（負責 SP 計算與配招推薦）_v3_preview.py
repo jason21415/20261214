@@ -56,7 +56,7 @@ def get_move(move_db: dict, name: str) -> dict:
     # 2-1 將 metadata 放在第 8 欄，欄位之間以分號分隔。
     # 同時兼容未來改成以 | 分欄的格式。
     meta = {}
-    for raw_field in p[7:]:
+    for raw_field in p[6:]
         for field in raw_field.split(';'):
             if '=' in field:
                 k, v = field.split('=', 1)
@@ -360,37 +360,78 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     valid_attacks = []
     for m in all_moves:
-        if m not in move_db: continue
-        info=get_move(move_db,m)
-        if not info or info['power']<=0 or info['type'] in opp_immune_types or (role=="物攻流" and info['cat']!='物理') or (role=="特攻流" and info['cat']!='特殊'): continue
-        eff_cd=max(info['cd'],STIFFNESS_SEC)
-        is_stab=info['type'] in poke_types
-        eff=get_type_multiplier(info['type'],opponent_types,opp_immune_types)
-        power=get_effective_power(info)
-        dps=(power*info['hits']*(1.5 if is_stab else 1.0)*eff*(1.2 if boosted_type==info['type'] else 1.0)*(1.35 if 'signature' in info['tag'] else 1.0)*(0.9 if info['accuracy'] not in ('必中','100%','100') else 1.0))/eff_cd
-        valid_attacks.append({"name": m, "dps": dps, "sp_sec": info['sp'] / eff_cd, "core": (is_stab or is_weak or 'signature' in info['tag'])})
+        info = get_move(move_db, m)
+        if not info or info['power'] <= 0 or info['type'] in opp_immune_types:
+            continue
+        if role == "物攻流" and info['cat'] != '物理':
+            continue
+        if role == "特攻流" and info['cat'] != '特殊':
+            continue
+        eff_cd = max(info['cd'], STIFFNESS_SEC)
+        stab = info['type'] in poke_types
+        eff = get_type_multiplier(info['type'], opponent_types, opp_immune_types)
+        weak = eff > 1.0
+        power = get_effective_power(info)
+        dps = power * info['hits'] * (1.5 if stab else 1.0) * eff
+        dps *= (1.2 if boosted_type == info['type'] else 1.0)
+        dps *= (1.35 if 'signature' in info['tag'] else 1.0)
+        dps *= (0.9 if info['accuracy'] not in ('必中', '100%', '100') else 1.0)
+        dps /= eff_cd
+        valid_attacks.append({"name":m,"dps":dps,"sp_sec":info['sp']/eff_cd,
+                              "core":stab or weak or 'signature' in info['tag'],
+                              "weak":weak,"power":power,"eff":eff})
 
     selected = []
-    big_nukes = [a for a in valid_attacks if a["core"] and get_move(move_db, a["name"])['power'] >= 100 and get_move(move_db, a["name"])['sp'] >= 22]
-    core_pool = sorted(big_nukes, key=lambda x: (get_move(move_db, x["name"])['power'], x["dps"]), reverse=True) or sorted([a for a in valid_attacks if a["core"]], key=lambda x: (get_move(move_db, x["name"])['power'], x["dps"]), reverse=True) or sorted(valid_attacks, key=lambda x: (get_move(move_db, x["name"])['power'], x["dps"]), reverse=True)
-    if core_pool: selected.append(core_pool[0]["name"])
+    big_nukes = [a for a in valid_attacks if a["core"] and a["power"] >= 100 and get_move(move_db,a["name"])['sp'] >= 22]
+    core_pool = sorted(big_nukes or [a for a in valid_attacks if a["core"]] or valid_attacks,
+                       key=lambda x:(x["dps"],x["power"]),reverse=True)
+    if core_pool:
+        selected.append(core_pool[0]["name"])
 
-    main_type = get_move(move_db, selected[0])['type'] if selected else ""
-    pool2 = [a for a in valid_attacks if a["name"] not in selected and 55 <= get_move(move_db, a["name"])['power'] <= 95] or [a for a in valid_attacks if a["name"] not in selected]
-    slot2 = sorted(pool2, key=lambda x: (get_move(move_db, x["name"])['type'] != main_type, x["core"], 'recoil' not in get_move(move_db, x["name"])['tag'], get_move(move_db, x["name"])['sp'] <= 22, x["dps"]), reverse=True)
-    if slot2: selected.append(slot2[0]["name"])
+    def first_available(candidates):
+        return next((m for m in candidates if m in all_moves_set and m not in selected),None)
 
-    heals = [h for h in ['自我再生', '羽棲', '生蛋', '喝牛奶', '偷懶', '回復指令', '晨光', '光合作用', '月光', '祈願', '治癒波動', '水流環', '扎根', '睡覺'] if h in all_moves_set][:1]
-    atk_buffs = [b for b in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC) if b in all_moves_set][:1]
-    debuffs = [d for d in DEF_DEBUFFS if d in all_moves_set]
-    spds = [s for s in SPEED_MOVES if s in all_moves_set and get_move(move_db, s)['cat'] in ('變化', '物理' if role == '物攻流' else '特殊')]
-    used_types = set(poke_types) | {get_move(move_db, m)['type'] for m in selected}
-    weathers = [w for w in WEATHER_SET if w in all_moves_set and get_move(move_db, w)['type'] in used_types][:1]
-    terrains = sorted([tr for tr in ['電氣場地', '青草場地', '薄霧場地', '精神場地'] if tr in all_moves_set], key=lambda tr: get_move(move_db, tr)['type'] in poke_types, reverse=True)[:1]
-    pure_def_buffs = [o for o in ['鐵壁', '溶化', '瞬間失憶', '宇宙力量', '屏障', '縮入殼中', '變硬', '蓄力'] if o in all_moves_set]
-    for cand in (heals + atk_buffs + debuffs + spds + terrains + weathers + pure_def_buffs + ['鎖定'] + [a["name"] for a in sorted(valid_attacks, key=lambda x: x["sp_sec"])]):
-        if len(selected) >= 4: break
-        if cand in all_moves_set and cand not in selected: selected.append(cand)
+    heals = [m for m in all_moves if (i := get_move(move_db,m)) and is_healing_move(m,i)]
+    atk_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                 (m in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC) or i['tag'] in ('buff_1','buff_2'))]
+    def_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in DEF_DEBUFFS or 'debuff_def' in i['tag'])]
+    speed_moves = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in SPEED_MOVES or i['tag'] == 'buff_spd')]
+    other_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in OTHER_BUFFS or i['tag'] in ('buff','buff_other','weather','active_double'))]
+    other_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                     ('debuff' in i['tag'] or m in DEF_DEBUFFS)]
+
+    slot2 = (first_available(heals) or first_available(atk_buffs) or
+             first_available(def_debuffs) or first_available(speed_moves) or
+             first_available(other_buffs) or first_available(other_debuffs))
+    if slot2:
+        selected.append(slot2)
+
+    passive = [m for m in ('鎖定',) if m in all_moves_set]
+    slot3 = (first_available(passive) or first_available(atk_buffs) or
+             first_available(def_debuffs) or first_available(speed_moves) or
+             first_available(other_buffs) or first_available(other_debuffs))
+    if slot3:
+        selected.append(slot3)
+
+    remaining = [a for a in valid_attacks if a["name"] not in selected]
+    counters = sorted([a for a in remaining if a["weak"]],
+                      key=lambda x:(x["eff"],x["dps"]),reverse=True)
+    low_cost = sorted(remaining,
+                      key=lambda x:(get_move(move_db,x["name"])['sp'] <= 22,
+                                    x["dps"]/max(1.0,get_move(move_db,x["name"])['sp'])),
+                      reverse=True)
+    slot4_pool = counters or low_cost
+    if len(selected) < 4 and slot4_pool:
+        selected.append(slot4_pool[0]["name"])
+    if len(selected) < 4:
+        for a in low_cost:
+            if a["name"] not in selected:
+                selected.append(a["name"])
+                if len(selected) == 4:
+                    break
 
     sim=simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,atk_val,spa_val,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types)
     slots = ["第一招（核心主力）", "第二招（低耗循環／覆蓋）", "第三招（治療／輔助優先）", "第四招（輔助／被動／補位）"]
