@@ -233,6 +233,14 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
 
+    opponent_types=[]
+    if wb_name:
+        opponent_types=WORLD_BOSS_DB[wb_name][0]
+    elif opp_context:
+        om=re.search(r'屬性：([^\n]+)',opp_context)
+        if om:
+            opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
+
     valid_attacks = []
     for m in all_moves:
         if m not in move_db: continue
@@ -240,7 +248,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         if not info or info['power']<=0 or info['type'] in opp_immune_types or (role=="物攻流" and info['cat']!='物理') or (role=="特攻流" and info['cat']!='特殊'): continue
         eff_cd=max(info['cd'],STIFFNESS_SEC)
         is_stab=info['type'] in poke_types
-        eff=2.0 if info['type'] in opp_weak_types else 1.0
+        eff=get_type_multiplier(info['type'],opponent_types,opp_immune_types)
         power=get_effective_power(info)
         dps=(power*info['hits']*(1.5 if is_stab else 1.0)*eff*(1.2 if boosted_type==info['type'] else 1.0)*(1.35 if 'signature' in info['tag'] else 1.0)*(0.9 if info['accuracy'] not in ('必中','100%','100') else 1.0))/eff_cd
         valid_attacks.append({"name": m, "dps": dps, "sp_sec": info['sp'] / eff_cd, "core": (is_stab or is_weak or 'signature' in info['tag'])})
@@ -267,11 +275,6 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         if len(selected) >= 4: break
         if cand in all_moves_set and cand not in selected: selected.append(cand)
 
-    opponent_types=[]
-    if wb_name: opponent_types=WORLD_BOSS_DB[wb_name][0]
-    elif opp_context:
-        om=re.search(r'屬性：([^\n]+)',opp_context)
-        if om: opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
     sim=simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,atk_val,spa_val,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types)
     slots = ["第一招（核心主力）", "第二招（低耗循環／覆蓋）", "第三招（治療／輔助優先）", "第四招（輔助／被動／補位）"]
     move_lines = [format_move_line(slots[i], m, move_db, sim["casts"][m]) for i, m in enumerate(selected[:4])]
