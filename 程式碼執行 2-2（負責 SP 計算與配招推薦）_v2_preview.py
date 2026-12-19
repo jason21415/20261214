@@ -72,8 +72,12 @@ def get_move(move_db: dict, name: str) -> dict:
 def get_effective_power(info: dict, condition_probability=None) -> float:
     if info['pmin'] > 0 and info['pmax'] >= info['pmin']:
         return (info['pmin'] + info['pmax']) / 2.0
-    if info['condition'] and info['pmax'] > info['power'] and condition_probability is not None:
-        return info['power'] + (info['pmax'] - info['power']) * max(0.0,min(1.0,condition_probability))
+    if info['condition'] and info['pmax'] > info['power']:
+        if condition_probability is not None:
+            return info['power'] + (info['pmax'] - info['power']) * max(0.0,min(1.0,condition_probability))
+        return info['power']
+    if info['pmin'] > 0 and info['pmax'] >= info['pmin']:
+        return (info['pmin'] + info['pmax']) / 2.0
     return info['power']
 
 def get_type_multiplier(move_type: str, defender_types: list, immunity: set = None) -> float:
@@ -226,6 +230,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     dict_moves_str = (learnset_db or {}).get(target) or ((learnset_db or {}).get(re.sub(r'^超級|[ＸＹXY]$', '', target).strip(), "") if target.startswith('超級') else "")
     all_moves = [m.strip() for m in re.split(r'[、,，]', dict_moves_str) if m.strip()] if dict_moves_str else ([m.strip() for m in re.split(r'[、,，]', re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', poke_context).group(1)) if m.strip()] if re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', poke_context) else [])
     # learnset_db 是精簡白名單，缺少時不可依屬性推測可學招式。
+    all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
 
     valid_attacks = []
