@@ -434,7 +434,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                     break
 
     sim=simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,atk_val,spa_val,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types)
-    slots = ["第一招（核心主力）", "第二招（低耗循環／覆蓋）", "第三招（治療／輔助優先）", "第四招（輔助／被動／補位）"]
+    slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（剋屬／低耗循環）"]
     move_lines = [format_move_line(slots[i], m, move_db, sim["casts"][m]) for i, m in enumerate(selected[:4])]
     total_casts = sum(sim["casts"][m] for m in selected[:4] if m != '鎖定')
     reserve_txt = f"保留 `{sim['reserve_sp']} SP` 給治療技" if sim['reserve_sp'] > 0 else "無治療技（全池 `100%` 釋放）"
