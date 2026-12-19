@@ -248,7 +248,15 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 if sk['weather'] and any(b[2] == 'weather' for b in buffs):
                     continue
                 if not sk['weather'] and current_stacks >= stack_limit:
-                    continue
+                    # 健美／劍舞共用增益已滿層時，不重複疊層；
+                    # 但在共同期限剩餘 3 秒內，允許其中一招刷新整組持續時間。
+                    refresh_shared_buff = (
+                        name in ('健美', '劍舞')
+                        and attack_buff_stacks >= 2
+                        and 0 < attack_buff_expiry - t <= 3.0
+                    )
+                    if not refresh_shared_buff:
+                        continue
                 if cur_sp < info['sp']:
                     continue
                 # 治療以外的輔助技能也不能挪用核心技能所需 SP。
@@ -495,4 +503,5 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
 # V6：核心冷卻期間的 SP 預測同時計入自然回復與普攻命中回能；
+# 健美／劍舞達 2 層後只在共同期限剩餘 3 秒內刷新，不再等到完全消失；
 # SP 報告不再把上限誤稱為可用循環池。
