@@ -248,6 +248,14 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     continue
                 if cur_sp < info['sp']:
                     continue
+                # 治療以外的輔助技能也不能挪用核心技能所需 SP。
+                # 只有在輔助施放後，預計核心冷卻結束時仍能支付核心技能，才允許施放。
+                if core and name != core['name']:
+                    wait_to_core = max(0.0, core['next_t'] - t)
+                    recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
+                    projected_sp = cur_sp - info['sp'] + recoverable_time * 5.0 * claw_mult
+                    if projected_sp + 1e-9 < core_sp:
+                        continue
             elif sk['prio'] == 2:
                 if cur_sp < info['sp']:
                     continue
