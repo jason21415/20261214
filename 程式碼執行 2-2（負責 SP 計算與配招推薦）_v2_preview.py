@@ -53,10 +53,14 @@ def get_move(move_db: dict, name: str) -> dict:
     if raw is None: return None
     p = str(raw).split('|')
     while len(p) < 6: p.append('')
+    # 2-1 將 metadata 放在第 8 欄，欄位之間以分號分隔。
+    # 同時兼容未來改成以 | 分欄的格式。
     meta = {}
-    for field in p[7:]:
-        if '=' in field:
-            k, v = field.split('=', 1); meta[k.strip()] = v.strip()
+    for raw_field in p[7:]:
+        for field in raw_field.split(';'):
+            if '=' in field:
+                k, v = field.split('=', 1)
+                meta[k.strip()] = v.strip()
     try: power, sp, cd = float(p[2]), float(p[3]), float(p[4])
     except (ValueError, IndexError): return None
     return {'type':p[0], 'cat':p[1], 'power':power, 'sp':sp,
