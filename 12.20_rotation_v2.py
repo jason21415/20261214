@@ -794,8 +794,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                 specified_errors.append("玩家指定技能的第一招與指定物攻／特攻流派不符。")
 
     if player_ability_requested:
-        ability_text = re.search(r'特性：([^\\n]+)', poke_context)
-        available = [x.strip() for x in re.split(r'[/／、,，\\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        ability_text = re.search(r'特性：([^\n]+)', poke_context)
+        available = [x.strip() for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
         if len(player_ability_requested) != 1 or player_ability_requested[0] not in available:
             specified_errors.append("玩家指定特性無效或不在該寶可夢的特性清單。")
         else:
@@ -812,7 +812,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     # 對手指定資料先驗證；目前不建立完整敵方 AI。
     if opponent_moves_requested:
         opp_learnset = (learnset_db or {}).get(opp_target, "") if opp_target else ""
-        opp_move_line = re.search(r'(?:可學招式|可學技能)[^：:\\n]*[：:]\\s*([^\\n]+)', opp_context)
+        opp_move_line = re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', opp_context)
         known_opp_moves = set(x.strip() for x in re.split(r'[、,，]', opp_learnset or (opp_move_line.group(1) if opp_move_line else "")) if x.strip())
         invalid = [m for m in opponent_moves_requested if m not in move_db or (known_opp_moves and m not in known_opp_moves)]
         if invalid:
@@ -822,8 +822,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         opponent_validation_notes.append("對手指定技能已解析；尚未納入敵方攻擊排程。")
 
     if opponent_ability_requested:
-        ability_text = re.search(r'特性：([^\\n]+)', opp_context)
-        available = [x.strip() for x in re.split(r'[/／、,，\\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        ability_text = re.search(r'特性：([^\n]+)', opp_context)
+        available = [x.strip() for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
         if wb_name == '原始固拉多':
             available.append('終結之地')
         if len(opponent_ability_requested) != 1 or opponent_ability_requested[0] not in available:
