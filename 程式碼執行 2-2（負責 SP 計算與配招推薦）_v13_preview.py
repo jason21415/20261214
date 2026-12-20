@@ -118,6 +118,17 @@ def is_healing_move(name: str, info: dict) -> bool:
         '扎根', '睡覺'
     )
 
+def get_heal_fraction(name: str, info: dict, battle_mode: str, is_wb: bool) -> float:
+    # 僅套用已確認的治療倍率；未知技能須由 move_db metadata 提供 heal_pct/heal_percent。
+    if name == '羽棲':
+        return 0.175 if (battle_mode in ('PvP', '世界王') or is_wb) else 0.35
+    raw = info.get('meta', {}).get('heal_pct', info.get('meta', {}).get('heal_percent', '0'))
+    try:
+        value = float(raw)
+        return max(0.0, value / (100.0 if value > 1.0 else 1.0))
+    except (TypeError, ValueError):
+        return 0.0
+
 def get_buff_stages(name: str, tag: str) -> int:
     # 健美與劍舞共用攻擊增益池；每次只增加 1 層。
     if name in ('健美', '劍舞'):
@@ -196,7 +207,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         else:
             prio = 3
         active_list.append({
-            'name': m, 'info': info, 'cd': max(cd, HEALING_CD_SEC) if healing else cd, 'next_t': 0.0,
+            'name': m, 'info': info, 'cd': max(cd, HEALING_CD_SEC) if m == '羽棲' else cd, 'next_t': 0.0,
             'prio': prio, 'sub': get_support_prio(m, tag) if support else 0,
             'weather': weather, 'healing': healing
         })
@@ -290,7 +301,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 continue
             # HP 達門檻且治療 CD 完成時，先保留可用 SP 給治療。
             healing_due = (hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION
-                           and any(h['healing'] and t >= h['next_t'] for h in active_list))
+                           and any(h['healing'] and t >= h['next_t'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0 for h in active_list))
             if healing_due and not sk['healing']:
                 continue
 
@@ -410,17 +421,10 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             casted = True
 
             if sk['healing']:
-                # 羽棲：PvE 回復最大 HP 35%；PvP／世界王回復 17.5%。
-                if name == '羽棲':
-                    heal_fraction = 0.175 if (battle_mode in ('PvP', '世界王') or is_wb) else 0.35
-                else:
-                    raw_heal = info.get('meta', {}).get('heal_pct', info.get('meta', {}).get('heal_percent', '0'))
-                    try:
-                        raw_heal_value = float(raw_heal)
-                        heal_fraction = raw_heal_value / (100.0 if raw_heal_value > 1.0 else 1.0)
-                    except (TypeError, ValueError):
-                        heal_fraction = 0.0
-                healed = min(hp_max - hp_current, hp_max * max(0.0, heal_fraction))
+                heal_fraction = get_heal_fraction(name, info, battle_mode, is_wb)
+                if heal_fraction <= 0:
+                    continue  # 未提供已確認治療倍率時，不消耗 SP 假裝完成治療。
+                healed = min(hp_max - hp_current, hp_max * heal_fraction)
                 hp_current += healed
                 total_healing_done += healed
             elif ('debuff' in tag) or name in DEF_DEBUFFS:
@@ -658,7 +662,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
         dg = sim.get('diagnostics', {})
         hp_report = (f"* **固定受傷／治療模型**：最大 HP `{sim.get('hp_max', 0)}`｜每 10 秒受傷 `{sim.get('hp_max', 0) * DAMAGE_FRACTION:.1f}`（10%）｜治療觸發 HP ≤ 60%｜累計受傷 `{sim.get('damage_taken', 0)}`（{sim.get('damage_events', 0)} 次）｜累計治療 `{sim.get('healing_done', 0)}`｜治療 SP 不足跳過 `{sim.get('heal_sp_skips', 0)}` 次｜結束 HP `{sim.get('hp_current', 0)}/{sim.get('hp_max', 0)}`" if sim.get('hp_max', 0) > 0 else "* **固定受傷／治療模型**：未取得 HP 種族值，已停用受傷與治療模擬")
-        sim_report += "\\n" + hp_report
+        sim_report += "\n" + hp_report
         sim_report += (
             f"\n* **SP 排程診斷**：第四招允許核心延遲最多 0.5s｜核心 SP 不足步數 `{dg.get('core_sp_shortage_steps', 0)}`｜"
             f"核心可施放延遲累計 `{dg.get('core_ready_delay_total', 0)}s`（最大 `{dg.get('core_ready_delay_max', 0)}s`）｜"
