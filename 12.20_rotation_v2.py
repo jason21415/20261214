@@ -380,8 +380,13 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         reserve_heals = [h for h in active_list if h['healing']
                          and h['next_t'] <= next_damage_t + 0.1
                          and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0]
-        healing_reserve_sp = (min((h['info']['sp'] for h in reserve_heals), default=0.0)
-                              if hp_max > 0 and hp_current <= hp_max * 0.80 else 0.0)
+        heal_cost = min((h['info']['sp'] for h in reserve_heals), default=0.0)
+        hp_ratio = hp_current / hp_max if hp_max > 0 else 1.0
+        healing_reserve_sp = (
+            min(heal_cost, 15.0) if hp_ratio > 0.60 else
+            min(heal_cost + 10.0, 40.0) if hp_ratio < 0.50 else
+            heal_cost
+        ) if hp_max > 0 and hp_ratio <= 0.80 and reserve_heals else 0.0
         # HP 70% 以下觸發治療；只有主力施放後仍保留治療 SP，才允許主力先攻。
         core_can_precede_heal = bool(healing_due and not healing_critical and core and t >= core['next_t'] and cur_sp >= core_sp + healing_reserve_sp)
         protecting_heal = bool(healing_reserve_sp > 0 and hp_max > 0 and hp_current <= hp_max * 0.80)
@@ -511,9 +516,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                 fourth_forecast_checks += 1
                 fourth_forecast_sp_sum += projected_sp
-                if projected_sp + 1e-9 < core_sp + healing_reserve_sp:
+                required_sp = core_sp + healing_reserve_sp
+                if projected_sp + 1e-9 < required_sp:
                     diagnostics['fourth_skip_core_reserve'] += 1
-                    required_sp = core_sp + healing_reserve_sp
                     shortfall = required_sp - projected_sp
                     time_to_core = max(0.0, core['next_t'] - t)
                     diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
@@ -1020,7 +1025,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
-# V22：玩家指定技能保留輸入順序，並以自動配招補足空位；第四招仍完整保留核心與治療 SP，避免破壞既有 0.5 秒核心延遲及治療保護。
+# V23：治療預留依 HP 動態調整（>60% 保留 15 SP、50%～60% 保留治療成本、<50% 額外保留 10 SP）；其餘排程維持 V22。
 # V21：劍舞／健美允許使用部分核心 SP 預算，提高物攻增益覆蓋率；保留一半核心 SP 與完整治療預留。
 # V20：主力攻擊優先、副攻依剋屬排序；HP 70% 觸發治療、60% 緊急保護，並預留治療 SP；統計攻擊增益覆蓋率。
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
