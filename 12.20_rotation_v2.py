@@ -160,6 +160,9 @@ def get_buff_stages(name: str, tag: str) -> int:
 
 def is_support_move(name: str, info: dict) -> bool:
     tag = info.get('tag', '')
+    # 有威力的物理／特殊招式仍屬攻擊技能；附加 debuff 標籤不應把它變成純輔助。
+    if info.get('power', 0) > 0 and info.get('cat') in ('物理', '特殊'):
+        return name in ATK_BUFFS_PHYS + ATK_BUFFS_SPEC
     return (
         info.get('cat') == '變化'
         or tag in ('buff', 'buff_1', 'buff_2', 'buff_spd', 'buff_other',
@@ -925,13 +928,13 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     atk_buffs = [m for m in all_moves if get_move(move_db,m) and
                  m in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC)]
     def_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
-                   (m in DEF_DEBUFFS or 'debuff_def' in i['tag'])]
+                   (m in DEF_DEBUFFS or (i['power'] <= 0 and 'debuff_def' in i['tag']))]
     speed_moves = [m for m in all_moves if (i := get_move(move_db,m)) and
                    (m in SPEED_MOVES or i['tag'] == 'buff_spd')]
     other_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
                    (m in OTHER_BUFFS or i['tag'] in ('buff','buff_other','weather','active_double'))]
     other_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
-                     ('debuff' in i['tag'] or m in DEF_DEBUFFS)]
+                     ((i['power'] <= 0 and 'debuff' in i['tag']) or m in DEF_DEBUFFS)]
 
     slot2 = (first_available(heals) or first_available(atk_buffs) or
              first_available(def_debuffs) or first_available(speed_moves) or
