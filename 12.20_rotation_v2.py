@@ -228,8 +228,6 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         })
 
     casts = {m: 0 for m in moves}
-    core_streak = 0  # 主力技能連續成功施放次數；達 3 次後優先穿插非主力技能。
-    interleave_cursor = 1 if len(active_list) > 1 else 0  # 下一次穿插時，從非核心技能的下一個欄位開始輪替。
     buffs, debuffs = [], []
     # 健美與劍舞共用物攻增益池。
     attack_buff_stacks = 0
@@ -329,7 +327,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         # 原有受擊 SP 回復參數獨立保留，不與固定 HP 受傷事件混用。
         if hit_per_sec > 0:
             hurt_mult = max(0.0, atk_speed) if is_wb else 1.0
-            hit_gain = hit_per_sec * 0.1 * 3.0 * hurt_mult
+            hit_gain = hit_per_sec * 0.1 * 3.0 * hurt_mult * claw_mult
             actual_hit_gain = min(max(0.0, sp_cap - cur_sp), hit_gain)
             cur_sp += actual_hit_gain
             sp_gain_hit += actual_hit_gain
@@ -347,8 +345,6 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 core_ready_since = t
                 core_ready_start_sp = cur_sp
 
-        # 主力連續施放 3 次後，暫時將主力技能排到其他可用技能之後。
-        force_interleave = core_streak >= 3
         # 每個 0.1 秒時間步只統計一次治療狀態，避免依技能欄位數重複累加。
         healing_triggered = (hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION)
         healing_critical = (hp_max > 0 and hp_current <= hp_max * HEAL_CRITICAL_HP_FRACTION)
@@ -365,14 +361,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         # 40%～60% HP：核心技能只有在施放後仍保留至少一招可用治療技能的 SP 時，才可先行施放。
         # HP <=40%：治療絕對優先，不允許核心技能插隊。
         healing_reserve_sp = min((h['info']['sp'] for h in ready_heals), default=0.0)
-        core_can_precede_heal = bool(healing_due and not healing_critical and not force_interleave and core and t >= core['next_t'] and cur_sp >= core_sp + healing_reserve_sp)
+        core_can_precede_heal = bool(healing_due and not healing_critical and core and t >= core['next_t'] and cur_sp >= core_sp + healing_reserve_sp)
         core_ready_and_affordable = bool(core and t >= core['next_t'] and cur_sp >= core_sp)
         def scheduler_key(sk):
-            if force_interleave and core and sk['name'] == core['name']:
-                return (99, 0, sk['next_t'])
-            if force_interleave:
-                skill_index = active_list.index(sk)
-                return (0, (skill_index - interleave_cursor) % len(active_list), sk['next_t'])
             if core_can_precede_heal and sk['name'] == core['name']:
                 return (0, 0, sk['next_t'])
             if sk['healing']:
@@ -451,20 +442,17 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     continue
                 # 一般情況保留核心與治療 SP；輪替穿插時，只在核心即將轉好（0.5 秒內）才檢查核心 SP。
                 if core and name != core['name']:
-                    if force_interleave and core['next_t'] - t > 0.5:
-                        pass
-                    else:
-                        recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
-                        projected_natural_sp = recoverable_time * 5.0 * claw_mult
-                        actual_iv = calc_attack_interval(effective_speed)
-                        first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
-                        attack_window = core['next_t'] - first_attack_t - 0.1
-                        projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
-                        projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
-                        projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
-                        required_sp = core_sp if force_interleave else core_sp + reserve_sp
-                        if projected_sp + 1e-9 < required_sp:
-                            continue
+                    recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
+                    projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                    actual_iv = calc_attack_interval(effective_speed)
+                    first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
+                    attack_window = core['next_t'] - first_attack_t - 0.1
+                    projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
+                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd)) * claw_mult
+                    projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                    required_sp = core_sp + reserve_sp
+                    if projected_sp + 1e-9 < required_sp:
+                        continue
             elif sk['prio'] == 2:
                 if cur_sp < info['sp']:
                     continue
@@ -477,56 +465,53 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 if cur_sp < info['sp']:
                     diagnostics['fourth_skip_unaffordable'] += 1
                     continue
-                # 強制穿插期間，核心 CD 尚有 0.5 秒以上時允許技能消耗 SP；
-                # 核心即將轉好時，才套用原本的核心 SP 預留預測。
-                if not (force_interleave and core['next_t'] - t > 0.5):
-                    max_core_delay = 0.5
-                    forecast_end_t = core['next_t'] + max_core_delay
-                    recoverable_time = max(0.0, forecast_end_t - max(t, t + STIFFNESS_SEC))
-                    projected_natural_sp = recoverable_time * 5.0 * claw_mult
-                    actual_iv = calc_attack_interval(effective_speed)
-                    # 普攻回 SP 依下一次普攻時間相位估算，保守扣除 0.1 秒。
-                    first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
-                    attack_window = forecast_end_t - first_attack_t - 0.1
-                    projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
-                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
-                    projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
-                    fourth_forecast_checks += 1
-                    fourth_forecast_sp_sum += projected_sp
-                    if projected_sp + 1e-9 < core_sp + reserve_sp:
-                        diagnostics['fourth_skip_core_reserve'] += 1
-                        required_sp = core_sp + reserve_sp
-                        shortfall = required_sp - projected_sp
-                        time_to_core = max(0.0, core['next_t'] - t)
-                        diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
-                        diagnostics['fourth_skip_cost_sum'] += info['sp']
-                        diagnostics['fourth_skip_time_to_core_sum'] += time_to_core
-                        diagnostics['fourth_skip_natural_sp_sum'] += projected_natural_sp
-                        diagnostics['fourth_skip_normal_sp_sum'] += projected_normal_sp
-                        diagnostics['fourth_skip_projected_sp_sum'] += projected_sp
-                        diagnostics['fourth_skip_shortfall_sum'] += shortfall
-                        for key, value in (
-                            ('fourth_skip_cur_sp', cur_sp),
-                            ('fourth_skip_projected_sp', projected_sp),
-                            ('fourth_skip_shortfall', shortfall)
-                        ):
-                            min_key, max_key = key + '_min', key + '_max'
-                            diagnostics[min_key] = value if diagnostics[min_key] is None else min(diagnostics[min_key], value)
-                            diagnostics[max_key] = value if diagnostics[max_key] is None else max(diagnostics[max_key], value)
-                        if len(diagnostics['fourth_skip_samples']) < 5:
-                            diagnostics['fourth_skip_samples'].append({
-                                't': round(t, 1),
-                                'cur_sp': round(cur_sp, 1),
-                                'fourth_cost': round(info['sp'], 1),
-                                'core_cd_left': round(time_to_core, 1),
-                                'natural_sp_forecast': round(projected_natural_sp, 1),
-                                'normal_sp_forecast': round(projected_normal_sp, 1),
-                                'projected_sp': round(projected_sp, 1),
-                                'required_sp': round(required_sp, 1),
-                                'shortfall': round(shortfall, 1)
-                            })
-                        continue
-                    fourth_forecast_passes += 1
+                max_core_delay = 0.5
+                forecast_end_t = core['next_t'] + max_core_delay
+                recoverable_time = max(0.0, forecast_end_t - max(t, t + STIFFNESS_SEC))
+                projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                actual_iv = calc_attack_interval(effective_speed)
+                # 普攻回 SP 依下一次普攻時間相位估算，保守扣除 0.1 秒。
+                first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
+                attack_window = forecast_end_t - first_attack_t - 0.1
+                projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
+                projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd)) * claw_mult
+                projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                fourth_forecast_checks += 1
+                fourth_forecast_sp_sum += projected_sp
+                if projected_sp + 1e-9 < core_sp + reserve_sp:
+                    diagnostics['fourth_skip_core_reserve'] += 1
+                    required_sp = core_sp + reserve_sp
+                    shortfall = required_sp - projected_sp
+                    time_to_core = max(0.0, core['next_t'] - t)
+                    diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
+                    diagnostics['fourth_skip_cost_sum'] += info['sp']
+                    diagnostics['fourth_skip_time_to_core_sum'] += time_to_core
+                    diagnostics['fourth_skip_natural_sp_sum'] += projected_natural_sp
+                    diagnostics['fourth_skip_normal_sp_sum'] += projected_normal_sp
+                    diagnostics['fourth_skip_projected_sp_sum'] += projected_sp
+                    diagnostics['fourth_skip_shortfall_sum'] += shortfall
+                    for key, value in (
+                        ('fourth_skip_cur_sp', cur_sp),
+                        ('fourth_skip_projected_sp', projected_sp),
+                        ('fourth_skip_shortfall', shortfall)
+                    ):
+                        min_key, max_key = key + '_min', key + '_max'
+                        diagnostics[min_key] = value if diagnostics[min_key] is None else min(diagnostics[min_key], value)
+                        diagnostics[max_key] = value if diagnostics[max_key] is None else max(diagnostics[max_key], value)
+                    if len(diagnostics['fourth_skip_samples']) < 5:
+                        diagnostics['fourth_skip_samples'].append({
+                            't': round(t, 1),
+                            'cur_sp': round(cur_sp, 1),
+                            'fourth_cost': round(info['sp'], 1),
+                            'core_cd_left': round(time_to_core, 1),
+                            'natural_sp_forecast': round(projected_natural_sp, 1),
+                            'normal_sp_forecast': round(projected_normal_sp, 1),
+                            'projected_sp': round(projected_sp, 1),
+                            'required_sp': round(required_sp, 1),
+                            'shortfall': round(shortfall, 1)
+                        })
+                    continue
+                fourth_forecast_passes += 1
 
             if name == fourth_name:
                 diagnostics['fourth_cast_sp_min'] = cur_sp if diagnostics['fourth_cast_sp_min'] is None else min(diagnostics['fourth_cast_sp_min'], cur_sp)
@@ -549,13 +534,6 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             sk['next_t'] = t + sk['cd']
             stiff_until = t + STIFFNESS_SEC
             casts[name] += 1
-            if core and name == core['name']:
-                core_streak += 1
-            elif core_streak >= 3 and name == fourth_name:
-                # 治療／輔助施放後不結束穿插；直到第四招成功施放才重置核心連續次數。
-                core_streak = 0
-                if force_interleave:
-                    interleave_cursor = (active_list.index(sk) + 1) % len(active_list)
             casted = True
 
             if sk['healing']:
@@ -624,7 +602,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         if not casted and t >= next_atk_t:
             actual_iv = calc_attack_interval(effective_speed)
             normal_gain = 4.0 * (actual_iv / max(0.1, ref_atk_cd))
-            actual_normal_gain = min(max(0.0, sp_cap - cur_sp), normal_gain)
+            actual_normal_gain = min(max(0.0, sp_cap - cur_sp), normal_gain * claw_mult)
             cur_sp += actual_normal_gain
             sp_gain_normal += actual_normal_gain
             if emergency_wait_active:
@@ -852,21 +830,16 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                       key=lambda x:(get_move(move_db,x["name"])['sp'] <= 22,
                                     x["dps"]/max(1.0,get_move(move_db,x["name"])['sp'])),
                       reverse=True)
-    slot4_pool = counters or low_cost
-    if len(selected) < 4 and slot4_pool:
-        selected.append(slot4_pool[0]["name"])
-    if len(selected) < 4:
-        for a in low_cost:
-            if a["name"] not in selected:
-                selected.append(a["name"])
-                if len(selected) == 4:
-                    break
+    # 第四招只在有指定對手且存在有效剋屬技能時加入；否則維持三招循環。
+    has_specific_opponent = bool(wb_name or (opp_target and opp_context))
+    if has_specific_opponent and counters and len(selected) < 4:
+        selected.append(counters[0]["name"])
 
     if not core_pool:
         selected = []
     sim=(simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,effective_atk,effective_spa,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types,effective_speed,max_hp)
          if effective_speed is not None else {'sp_cap':100,'reserve_sp':0,'core_sp':0,'usable_pool':100,'casts':{m:0 for m in selected[:4]},'total_dmg':0,'avg_dps':0.0,'crit_pct':0.0})
-    slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（剋屬／低耗循環）"]
+    slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（指定對手剋屬）"]
     move_lines = [format_move_line(slots[i], m, move_db, sim["casts"][m]) for i, m in enumerate(selected[:4])]
     if not core_pool and all_moves:
         move_lines = ["資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能，為確保第一招固定為攻擊技能，已停止配招計算。"]
