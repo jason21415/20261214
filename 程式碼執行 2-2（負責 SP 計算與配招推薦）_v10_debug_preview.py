@@ -209,22 +209,15 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
     damage_since_heal = 0.0
     core = next((x for x in active_list if x['prio'] == 2), None)
     core_sp = core['info']['sp'] if core else 0.0
-    # 除錯統計：用於辨識核心技能等待 SP、填充技能被保留規則擋下的原因。
     diagnostics = {
-        'core_sp_shortage_steps': 0,
-        'core_ready_delay_events': 0,
-        'core_ready_delay_total': 0.0,
-        'core_ready_delay_max': 0.0,
-        'fourth_skip_unaffordable': 0,
-        'fourth_skip_core_reserve': 0,
-        'fourth_cast_sp_min': None,
-        'fourth_cast_sp_max': None,
-        'fourth_cast_count': 0
+        'core_sp_shortage_steps': 0, 'core_ready_delay_events': 0,
+        'core_ready_delay_total': 0.0, 'core_ready_delay_max': 0.0,
+        'fourth_skip_unaffordable': 0, 'fourth_skip_core_reserve': 0,
+        'fourth_cast_sp_min': None, 'fourth_cast_sp_max': None
     }
     core_ready_since = None
     core_ready_start_sp = None
     fourth_name = moves[3] if len(moves) >= 4 else None
-
 
     for step in range(3000):
         t = round(step * 0.1, 1)
@@ -254,7 +247,6 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             if core_ready_since is None:
                 core_ready_since = t
                 core_ready_start_sp = cur_sp
-
 
         # 核心技能冷卻完成且 SP 足夠時，優先於非治療技能施放。
         # 治療仍保留最高優先權，核心技能不會被高頻低耗填充技能插隊。
@@ -321,10 +313,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 if not core or core['next_t'] <= t:
                     continue
                 if cur_sp < info['sp']:
-                    continue
-                recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)                if cur_sp < info['sp']:
-                    if name == fourth_name:
-                        diagnostics['fourth_skip_unaffordable'] += 1
+                    diagnostics['fourth_skip_unaffordable'] += 1
                     continue
                 recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
                 projected_natural_sp = recoverable_time * 5.0 * claw_mult
@@ -336,18 +325,12 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
                 projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                 if projected_sp + 1e-9 < core_sp + reserve_sp:
-                    continue
-
-            cur_sp -= info['sp']                if projected_sp + 1e-9 < core_sp + reserve_sp:
-                    if name == fourth_name:
-                        diagnostics['fourth_skip_core_reserve'] += 1
+                    diagnostics['fourth_skip_core_reserve'] += 1
                     continue
 
             if name == fourth_name:
-                diagnostics['fourth_cast_count'] += 1
                 diagnostics['fourth_cast_sp_min'] = cur_sp if diagnostics['fourth_cast_sp_min'] is None else min(diagnostics['fourth_cast_sp_min'], cur_sp)
                 diagnostics['fourth_cast_sp_max'] = cur_sp if diagnostics['fourth_cast_sp_max'] is None else max(diagnostics['fourth_cast_sp_max'], cur_sp)
-
             if core and name == core['name'] and core_ready_since is not None:
                 ready_delay = max(0.0, t - core_ready_since)
                 diagnostics['core_ready_delay_events'] += 1
@@ -355,7 +338,6 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 diagnostics['core_ready_delay_max'] = max(diagnostics['core_ready_delay_max'], ready_delay)
                 core_ready_since = None
                 core_ready_start_sp = None
-
             cur_sp -= info['sp']
             sk['next_t'] = t + sk['cd']
             stiff_until = t + STIFFNESS_SEC
@@ -403,7 +385,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         'sp_cap': int(sp_cap), 'reserve_sp': int(reserve_sp),
         'core_sp': int(core_sp), 'usable_pool': int(sp_cap - reserve_sp), 'casts': casts,
         'total_dmg': int(total_dmg), 'avg_dps': round(total_dmg / 300.0, 1),
-        'crit_pct': round(crit_rate * 100, 2)        'diagnostics': {
+        'crit_pct': round(crit_rate * 100, 2),
+        'diagnostics': {
             **diagnostics,
             'core_ready_waiting_at_end': core_ready_since is not None,
             'core_ready_start_sp': round(core_ready_start_sp, 1) if core_ready_start_sp is not None else None,
@@ -574,15 +557,15 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     if effective_speed is not None:
         report_attack_interval = calc_attack_interval(effective_speed)
         report_aspd = 200.0 - 50.0 * report_attack_interval
+        sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
         dg = sim.get('diagnostics', {})
-        debug_report = (
+        sim_report += (
             f"\n* **SP 排程診斷**：核心 SP 不足步數 `{dg.get('core_sp_shortage_steps', 0)}`｜"
             f"核心可施放延遲累計 `{dg.get('core_ready_delay_total', 0)}s`（最大 `{dg.get('core_ready_delay_max', 0)}s`）｜"
             f"第四招因 SP 不足跳過 `{dg.get('fourth_skip_unaffordable', 0)}` 次｜"
             f"因核心預留跳過 `{dg.get('fourth_skip_core_reserve', 0)}` 次｜"
             f"第四招施放時 SP `{dg.get('fourth_cast_sp_min', '無')}`～`{dg.get('fourth_cast_sp_max', '無')}`"
         )
-        sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）{debug_report}"
     else:
         sim_report = "\n📊 **【DPS 模擬略過】**：知識庫未提供可辨識的速度種族值；四招推薦仍可正常產生。"
     keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
@@ -594,7 +577,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":('\n'.join(move_lines)+"\n"+sim_report) if all_moves else move_lines[0],
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
-# V10：在 V9 排程上加入核心 SP 等待、第四招跳過原因與施放時 SP 診斷；\n# 不調整推薦排序、速度公式或既有排程規則。\n# V9：核心技能冷卻完成且 SP 足夠時優先施放（治療除外）；
+# V10：新增 SP 排程診斷統計，不更動 V9 技能排序、SP 規則或速度公式。
+# V9：核心技能冷卻完成且 SP 足夠時優先施放（治療除外）；
 # 冷卻期間允許輔助／第四招使用預測盈餘 SP，但不得侵蝕核心技能成本；
 # 輔助 SP 預測納入下一次普攻時間相位並保守扣除 0.1 秒；
 # 速度採圖鑑種族值簡化計算（Lv.100、IV31、EV0、中性性格）；蓄力忽略、技能後鎖定固定 450ms。
