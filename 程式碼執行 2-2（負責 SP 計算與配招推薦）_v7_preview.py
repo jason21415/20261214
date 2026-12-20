@@ -275,7 +275,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
                     projected_natural_sp = recoverable_time * 5.0 * claw_mult
                     # 預測核心冷卻期間的普攻回能；排除本次施放前後搖鎖定時間。
-                    projected_normal_sp = recoverable_time * (4.0 / max(0.1, ref_atk_cd))
+                    actual_iv = calc_attack_interval(effective_speed * speed_mult, attack_speed_bonus)
+                    projected_attack_count = int(recoverable_time / actual_iv)
+                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
                     projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                     if projected_sp + 1e-9 < core_sp + reserve_sp:
                         continue
@@ -294,7 +296,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
                 projected_natural_sp = recoverable_time * 5.0 * claw_mult
                 # 預測核心冷卻期間的普攻回能；排除本次施放前後搖鎖定時間。
-                projected_normal_sp = recoverable_time * (4.0 / max(0.1, ref_atk_cd))
+                actual_iv = calc_attack_interval(effective_speed * speed_mult, attack_speed_bonus)
+                projected_attack_count = int(recoverable_time / actual_iv)
+                projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
                 projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                 if projected_sp + 1e-9 < core_sp + reserve_sp:
                     continue
@@ -511,6 +515,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     total_casts = sum(sim["casts"][m] for m in selected[:4] if m != '鎖定')
     reserve_txt = f"治療預留 `{sim['reserve_sp']} SP`（有治療技能時）" if sim['reserve_sp'] > 0 else "無固定治療預留"
     core_txt = f"核心技能需求 `{sim['core_sp']} SP`（依冷卻與回能動態保留）" if sim['core_sp'] > 0 else "未設定核心攻擊技能"
+    report_attack_interval = calc_attack_interval(effective_speed, attack_speed_bonus)
+    report_aspd = 200.0 - 50.0 * report_attack_interval
     sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
     keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
     if not all_moves:
