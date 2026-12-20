@@ -478,6 +478,10 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd)) * claw_mult
                     projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                     required_sp = core_sp + healing_reserve_sp
+                    # 為提高劍舞／健美覆蓋率，允許這兩招使用部分核心 SP 預算；
+                    # 仍保留一半核心 SP 與完整治療預留，接受核心技能因此延後。
+                    if is_shared_atk_buff:
+                        required_sp = core_sp * 0.5 + healing_reserve_sp
                     # 第三招輔助可多使用最多 5 SP；讓增益更容易在核心技能施放前補上。
                     support_tolerance = 5.0 if name == (moves[2] if len(moves) > 2 else None) else 0.0
                     if projected_sp + 1e-9 < required_sp - support_tolerance:
@@ -1010,6 +1014,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
+# V21：劍舞／健美允許使用部分核心 SP 預算，提高物攻增益覆蓋率；保留一半核心 SP 與完整治療預留。
 # V20：主力攻擊優先、副攻依剋屬排序；HP 70% 觸發治療、60% 緊急保護，並預留治療 SP；統計攻擊增益覆蓋率。
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
 # V18：HP ≤40% 時治療絕對優先；HP 40%～60% 時，核心技能僅可在施放後仍保留足夠治療 SP 的條件下先行施放.
