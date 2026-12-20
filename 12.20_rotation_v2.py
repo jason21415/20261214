@@ -967,9 +967,15 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     if not core_pool:
         selected = []
-    # 指定技能通過驗證後，依輸入順序決定技能位置。
+    # 保存自動配招結果；玩家指定技能優先保留，再用自動配招補足空位。
+    auto_selected = list(selected)
     if player_moves_valid:
         selected = list(player_moves_requested)
+        # 自動配招的第一招是另一個候選核心，不可錯放到第二招；
+        # 只沿用自動配出的治療、輔助及第四招剋屬候選。
+        for candidate in auto_selected[1:]:
+            if candidate not in selected and len(selected) < 4:
+                selected.append(candidate)
     sim=(simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,effective_atk,effective_spa,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types,effective_speed,max_hp)
          if effective_speed is not None else {'sp_cap':100,'reserve_sp':0,'core_sp':0,'usable_pool':100,'casts':{m:0 for m in selected[:4]},'total_dmg':0,'avg_dps':0.0,'crit_pct':0.0})
     slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（指定對手剋屬）"]
@@ -1014,6 +1020,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
+# V22：玩家指定技能保留輸入順序，並以自動配招補足空位；第四招仍完整保留核心與治療 SP，避免破壞既有 0.5 秒核心延遲及治療保護。
 # V21：劍舞／健美允許使用部分核心 SP 預算，提高物攻增益覆蓋率；保留一半核心 SP 與完整治療預留。
 # V20：主力攻擊優先、副攻依剋屬排序；HP 70% 觸發治療、60% 緊急保護，並預留治療 SP；統計攻擊增益覆蓋率。
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
