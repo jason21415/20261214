@@ -531,8 +531,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     base_speed_match = re.search(r'種族值：[^\n]*?速度\s*(\d+)', poke_context)
     base_speed = int(base_speed_match.group(1)) if base_speed_match else None
     effective_speed = (2 * base_speed + 36) if base_speed is not None else None
-    base_hp_match = re.search(r'種族值：[^
-]*?HP\s*(\d+)', poke_context)
+    base_hp_match = re.search(r'種族值：.*?HP\s*(\d+)', poke_context)
     base_hp = int(base_hp_match.group(1)) if base_hp_match else None
     max_hp = (2 * base_hp + 141) if base_hp is not None else 0.0
     opp_context = '\n'.join([s.strip() for s in re.split(r'(?=- 【資料來源：)', context) if opp_target and re.search(rf'【寶可夢：\s*{re.escape(opp_target)}\s*】', s)])
