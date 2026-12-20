@@ -388,7 +388,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             if t < sk['next_t']:
                 continue
             # 治療已就緒時，除 40%～60% HP 且施放核心後仍保有治療 SP 外，其他技能不得插隊。
-            if healing_can_cast and not sk['healing'] and not (core_can_precede_heal and sk['name'] == core['name']):
+            # HP <=40% 且治療技能已就緒時，即使 SP 尚不足也要停止其他技能，讓 SP 累積供緊急治療。
+            if healing_due and not sk['healing'] and (healing_critical or healing_can_cast):
                 continue
 
             heal_fraction = get_heal_fraction(name, info, battle_mode, is_wb) if sk['healing'] else 0.0
