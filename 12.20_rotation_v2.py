@@ -383,7 +383,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         heal_cost = min((h['info']['sp'] for h in reserve_heals), default=0.0)
         hp_ratio = hp_current / hp_max if hp_max > 0 else 1.0
         healing_reserve_sp = (
-            min(heal_cost, 15.0) if hp_ratio > 0.60 else
+            min(heal_cost, 15.0) if hp_ratio > 0.70 else
             min(heal_cost + 10.0, 40.0) if hp_ratio < 0.50 else
             heal_cost
         ) if hp_max > 0 and hp_ratio <= 0.80 and reserve_heals else 0.0
@@ -1025,7 +1025,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
-# V23：治療預留依 HP 動態調整（>60% 保留 15 SP、50%～60% 保留治療成本、<50% 額外保留 10 SP）；其餘排程維持 V22。
+# V24：HP >70% 保留 15 SP；HP 50%～70% 保留完整治療成本；HP <50% 額外保留 10 SP；其餘排程維持 V23。
 # V21：劍舞／健美允許使用部分核心 SP 預算，提高物攻增益覆蓋率；保留一半核心 SP 與完整治療預留。
 # V20：主力攻擊優先、副攻依剋屬排序；HP 70% 觸發治療、60% 緊急保護，並預留治療 SP；統計攻擊增益覆蓋率。
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
