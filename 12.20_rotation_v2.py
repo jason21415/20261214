@@ -538,6 +538,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 diagnostics['core_ready_delay_max'] = max(diagnostics['core_ready_delay_max'], ready_delay)
                 core_ready_since = None
                 core_ready_start_sp = None
+            if emergency_wait_active and not sk['healing']:
+                emergency_wait_other_casts += 1
             cur_sp -= info['sp']
             if name == (core['name'] if core else None) and core_can_precede_heal:
                 healing_core_cast_before_heal += 1
