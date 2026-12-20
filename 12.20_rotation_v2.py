@@ -54,8 +54,9 @@ STIFFNESS_SEC, BUFF_DURATION_SEC, WEATHER_DURATION_SEC, WEATHER_CD_SEC = 0.45, 3
 HEALING_CD_SEC = 10.0
 DAMAGE_INTERVAL_SEC = 10.0
 DAMAGE_FRACTION = 0.10
-HEAL_TRIGGER_HP_FRACTION = 0.60
-HEAL_CRITICAL_HP_FRACTION = 0.40
+HEAL_TRIGGER_HP_FRACTION = 0.70
+HEAL_CRITICAL_HP_FRACTION = 0.60
+BUFF_TARGET_COVERAGE = 60.0
 
 def safe_meta_float(meta: dict, key: str, default: float = 0.0) -> float:
     try:
@@ -221,9 +222,11 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             prio = 2
         else:
             prio = 3
+        attack_eff = get_type_multiplier(info['type'], opponent_types or [], opp_imm) if prio == 3 else 1.0
+        attack_rank = -(attack_eff * 1000.0 + get_effective_power(info) * info['hits'] / max(cd, 0.1)) if prio == 3 else 0
         active_list.append({
             'name': m, 'info': info, 'cd': max(cd, HEALING_CD_SEC) if m == '羽棲' else cd, 'next_t': 0.0,
-            'prio': prio, 'sub': get_support_prio(m, tag) if support else 0,
+            'prio': prio, 'sub': get_support_prio(m, tag) if support else attack_rank,
             'weather': weather, 'healing': healing
         })
 
@@ -233,6 +236,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
     attack_buff_stacks = 0
     attack_buff_expiry = 0.0
     total_dmg = 0.0
+    offensive_buff_active_steps = 0
+    simulated_steps = 0
     stiff_until = 0.0
     next_atk_t = 0.0
     base_stat = max(atk_stat, spa_stat)
@@ -324,6 +329,11 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 died = True
                 break
 
+        simulated_steps += 1
+        active_offensive_stacks = phys_buff_stacks if core and core['info']['cat'] == '物理' else spec_buff_stacks
+        if active_offensive_stacks > 0:
+            offensive_buff_active_steps += 1
+
         # 原有受擊 SP 回復參數獨立保留，不與固定 HP 受傷事件混用。
         if hit_per_sec > 0:
             hurt_mult = max(0.0, atk_speed) if is_wb else 1.0
@@ -350,7 +360,11 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         healing_critical = (hp_max > 0 and hp_current <= hp_max * HEAL_CRITICAL_HP_FRACTION)
         ready_heals = [h for h in active_list if h['healing'] and t >= h['next_t'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0]
         healing_due = bool(healing_triggered and ready_heals)
-        # 只有目前 SP 足以施放至少一招可用治療技能時，才暫停其他技能。
+        healing_pending = bool(healing_triggered and any(
+            h['healing'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0
+            for h in active_list
+        ))
+        # 只有目前 SP 足以施放至少一招可用治療技能時，才判定可立即治療。
         healing_can_cast = bool(healing_due and any(cur_sp >= h['info']['sp'] for h in ready_heals))
         emergency_wait_active = bool(healing_critical and healing_due and not healing_can_cast)
         if emergency_wait_active:
@@ -358,10 +372,15 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             emergency_wait_sp_min = cur_sp if emergency_wait_sp_min is None else min(emergency_wait_sp_min, cur_sp)
             emergency_wait_sp_max = cur_sp if emergency_wait_sp_max is None else max(emergency_wait_sp_max, cur_sp)
             emergency_wait_natural_sp += natural_gain
-        # 40%～60% HP：核心技能只有在施放後仍保留至少一招可用治療技能的 SP 時，才可先行施放。
-        # HP <=40%：治療絕對優先，不允許核心技能插隊。
-        healing_reserve_sp = min((h['info']['sp'] for h in ready_heals), default=0.0)
+        # HP 降至 80% 以下時，若治療技能能在下一次固定受傷前轉好，先保留一招治療 SP。
+        reserve_heals = [h for h in active_list if h['healing']
+                         and h['next_t'] <= next_damage_t + 0.1
+                         and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0]
+        healing_reserve_sp = (min((h['info']['sp'] for h in reserve_heals), default=0.0)
+                              if hp_max > 0 and hp_current <= hp_max * 0.80 else 0.0)
+        # HP 70% 以下觸發治療；只有主力施放後仍保留治療 SP，才允許主力先攻。
         core_can_precede_heal = bool(healing_due and not healing_critical and core and t >= core['next_t'] and cur_sp >= core_sp + healing_reserve_sp)
+        protecting_heal = bool(healing_reserve_sp > 0 and hp_max > 0 and hp_current <= hp_max * 0.80)
         core_ready_and_affordable = bool(core and t >= core['next_t'] and cur_sp >= core_sp)
         def scheduler_key(sk):
             if core_can_precede_heal and sk['name'] == core['name']:
@@ -391,11 +410,13 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             info, name, tag = sk['info'], sk['name'], sk['info']['tag']
             if t < sk['next_t']:
                 continue
-            # 治療已就緒時，除 40%～60% HP 且施放核心後仍保有治療 SP 外，其他技能不得插隊。
-            # HP <=40% 且治療技能已就緒時，即使 SP 尚不足也要停止其他技能，讓 SP 累積供緊急治療。
-            if (healing_due and not sk['healing']
-                    and (healing_critical or healing_can_cast)
+            # HP 達治療門檻後，暫停其他技能累積治療 SP；只有主力施放後仍保有治療 SP 才可先攻。
+            if (healing_pending and not sk['healing']
                     and not (sk['name'] == core['name'] and core_can_precede_heal)):
+                continue
+            # 接近治療門檻時，不讓主力技能花掉已預留的治療 SP。
+            if (protecting_heal and not healing_due and sk['name'] == (core['name'] if core else None)
+                    and cur_sp < core_sp + healing_reserve_sp):
                 continue
 
             heal_fraction = get_heal_fraction(name, info, battle_mode, is_wb) if sk['healing'] else 0.0
@@ -452,7 +473,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
                     projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd)) * claw_mult
                     projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
-                    required_sp = core_sp + reserve_sp
+                    required_sp = core_sp + healing_reserve_sp
                     # 第三招輔助可多使用最多 5 SP；讓增益更容易在核心技能施放前補上。
                     support_tolerance = 5.0 if name == (moves[2] if len(moves) > 2 else None) else 0.0
                     if projected_sp + 1e-9 < required_sp - support_tolerance:
@@ -482,9 +503,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                 fourth_forecast_checks += 1
                 fourth_forecast_sp_sum += projected_sp
-                if projected_sp + 1e-9 < core_sp + reserve_sp:
+                if projected_sp + 1e-9 < core_sp + healing_reserve_sp:
                     diagnostics['fourth_skip_core_reserve'] += 1
-                    required_sp = core_sp + reserve_sp
+                    required_sp = core_sp + healing_reserve_sp
                     shortfall = required_sp - projected_sp
                     time_to_core = max(0.0, core['next_t'] - t)
                     diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
@@ -517,7 +538,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     continue
                 fourth_forecast_passes += 1
 
-            if name == fourth_name:
+            if sk['prio'] == 3:
                 diagnostics['fourth_cast_sp_min'] = cur_sp if diagnostics['fourth_cast_sp_min'] is None else min(diagnostics['fourth_cast_sp_min'], cur_sp)
                 diagnostics['fourth_cast_sp_max'] = cur_sp if diagnostics['fourth_cast_sp_max'] is None else max(diagnostics['fourth_cast_sp_max'], cur_sp)
             if core and name == core['name'] and core_ready_since is not None:
@@ -533,7 +554,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             if name == (core['name'] if core else None) and core_can_precede_heal:
                 healing_core_cast_before_heal += 1
             sp_spent_by_move[name] = sp_spent_by_move.get(name, 0.0) + info['sp']
-            if name == fourth_name and core and core['next_t'] > t:
+            if sk['prio'] == 3 and core and core['next_t'] > t:
                 fourth_forecast_casts += 1
             sk['next_t'] = t + sk['cd']
             stiff_until = t + STIFFNESS_SEC
@@ -630,6 +651,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         'sp_cap': int(sp_cap), 'reserve_sp': int(reserve_sp),
         'core_sp': int(core_sp), 'usable_pool': int(sp_cap - reserve_sp), 'casts': casts,
         'total_dmg': int(total_dmg), 'avg_dps': round(total_dmg / max(0.1, survival_time), 1),
+        'attack_buff_uptime_sec': round(offensive_buff_active_steps * 0.1, 1),
+        'attack_buff_coverage_pct': round(offensive_buff_active_steps / max(1, simulated_steps) * 100.0, 1),
         'survival_time': round(survival_time, 1), 'died': died,
         'crit_pct': round(crit_rate * 100, 2),
         'hp_max': round(hp_max, 1), 'hp_current': round(hp_current, 1),
@@ -951,20 +974,21 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         report_aspd = 200.0 - 50.0 * report_attack_interval
         sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **實戰模擬傷害**：總傷害 **`{sim['total_dmg']:,}`**｜存活時間 **`{sim.get('survival_time', 300.0)} / 300 秒`**｜狀態 **`{'戰鬥中倒下' if sim.get('died') else '存活至模擬結束'}`**｜平均 DPS **`{sim['avg_dps']} / 秒`**"
         dg = sim.get('diagnostics', {})
-        hp_report = (f"* **固定受傷／治療模型**：最大 HP `{sim.get('hp_max', 0)}`｜每 10 秒受傷 `{sim.get('hp_max', 0) * DAMAGE_FRACTION:.1f}`（10%）｜治療觸發 HP ≤ 60%｜累計受傷 `{sim.get('damage_taken', 0)}`（{sim.get('damage_events', 0)} 次）｜累計治療 `{sim.get('healing_done', 0)}`｜治療 SP 不足等待步數 `{sim.get('heal_sp_wait_steps', 0)}`（每步 0.1 秒）｜結束 HP `{sim.get('hp_current', 0)}/{sim.get('hp_max', 0)}`" if sim.get('hp_max', 0) > 0 else "* **固定受傷／治療模型**：未取得 HP 種族值，已停用受傷與治療模擬")
+        hp_report = (f"* **固定受傷／治療模型**：最大 HP `{sim.get('hp_max', 0)}`｜每 10 秒受傷 `{sim.get('hp_max', 0) * DAMAGE_FRACTION:.1f}`（10%）｜治療觸發 HP ≤ 70%（60% 以下緊急）｜累計受傷 `{sim.get('damage_taken', 0)}`（{sim.get('damage_events', 0)} 次）｜累計治療 `{sim.get('healing_done', 0)}`｜治療 SP 不足等待步數 `{sim.get('heal_sp_wait_steps', 0)}`（每步 0.1 秒）｜結束 HP `{sim.get('hp_current', 0)}/{sim.get('hp_max', 0)}`" if sim.get('hp_max', 0) > 0 else "* **固定受傷／治療模型**：未取得 HP 種族值，已停用受傷與治療模擬")
         sim_report += "\n" + hp_report
+        sim_report += f"\n* **攻擊增益覆蓋率**：{sim.get('attack_buff_coverage_pct', 0)}%（目標 ≥ {BUFF_TARGET_COVERAGE}%；有效時間 {sim.get('attack_buff_uptime_sec', 0)} 秒）"
         sim_report += (
-            f"\n* **SP 排程診斷**：第四招允許核心延遲最多 0.5s｜核心 SP 不足步數 `{dg.get('core_sp_shortage_steps', 0)}`｜"
+            f"\n* **SP 排程診斷**：副攻技能最多預測核心延遲 0.5s｜核心 SP 不足步數 `{dg.get('core_sp_shortage_steps', 0)}`｜"
             f"核心可施放延遲累計 `{dg.get('core_ready_delay_total', 0)}s`（最大 `{dg.get('core_ready_delay_max', 0)}s`）｜"
-            f"第四招因 SP 不足跳過 `{dg.get('fourth_skip_unaffordable', 0)}` 次｜"
-            f"因核心預留跳過 `{dg.get('fourth_skip_core_reserve', 0)}` 次｜"
-            f"第四招施放時 SP `{dg.get('fourth_cast_sp_min', '無')}`～`{dg.get('fourth_cast_sp_max', '無')}`"
-            f"\n* **第四招預留診斷**：平均當前 SP `{dg.get('fourth_skip_avg_cur_sp', '無')}`｜技能成本 `{dg.get('fourth_skip_avg_cost', '無')}`｜距核心 CD 結束 `{dg.get('fourth_skip_avg_time_to_core', '無')}s`｜自然回 SP `{dg.get('fourth_skip_avg_natural_sp', '無')}`｜普攻回 SP `{dg.get('fourth_skip_avg_normal_sp', '無')}`｜預測剩餘 SP `{dg.get('fourth_skip_avg_projected_sp', '無')}`｜平均不足 `{dg.get('fourth_skip_avg_shortfall', '無')}`"
-            f"\n* **第四招預留範圍**：當前 SP `{dg.get('fourth_skip_cur_sp_min', '無')}`～`{dg.get('fourth_skip_cur_sp_max', '無')}`｜預測剩餘 SP `{dg.get('fourth_skip_projected_sp_min', '無')}`～`{dg.get('fourth_skip_projected_sp_max', '無')}`｜不足量 `{dg.get('fourth_skip_shortfall_min', '無')}`～`{dg.get('fourth_skip_shortfall_max', '無')}`"
+            f"副攻因 SP 不足跳過 `{dg.get('fourth_skip_unaffordable', 0)}` 次｜"
+            f"因主力／治療預留跳過 `{dg.get('fourth_skip_core_reserve', 0)}` 次｜"
+            f"副攻施放時 SP `{dg.get('fourth_cast_sp_min', '無')}`～`{dg.get('fourth_cast_sp_max', '無')}`"
+            f"\n* **副攻 SP 預留診斷**：平均當前 SP `{dg.get('fourth_skip_avg_cur_sp', '無')}`｜技能成本 `{dg.get('fourth_skip_avg_cost', '無')}`｜距核心 CD 結束 `{dg.get('fourth_skip_avg_time_to_core', '無')}s`｜自然回 SP `{dg.get('fourth_skip_avg_natural_sp', '無')}`｜普攻回 SP `{dg.get('fourth_skip_avg_normal_sp', '無')}`｜預測剩餘 SP `{dg.get('fourth_skip_avg_projected_sp', '無')}`｜平均不足 `{dg.get('fourth_skip_avg_shortfall', '無')}`"
+            f"\n* **副攻 SP 預留範圍**：當前 SP `{dg.get('fourth_skip_cur_sp_min', '無')}`～`{dg.get('fourth_skip_cur_sp_max', '無')}`｜預測剩餘 SP `{dg.get('fourth_skip_projected_sp_min', '無')}`～`{dg.get('fourth_skip_projected_sp_max', '無')}`｜不足量 `{dg.get('fourth_skip_shortfall_min', '無')}`～`{dg.get('fourth_skip_shortfall_max', '無')}`"
             f"\n* **SP 來源統計**：自然回 SP `{sim.get('sp_gain_natural', 0)}`｜普攻回 SP `{sim.get('sp_gain_normal', 0)}`｜受擊回 SP `{sim.get('sp_gain_hit', 0)}`｜各技能 SP 消耗 `{sim.get('sp_spent_by_move', {})}`"
-            f"\n* **緊急治療 SP 診斷**：HP ≤40% 且治療已就緒等待步數 `{sim.get('emergency_wait_steps', 0)}`｜等待期間 SP 範圍 `{sim.get('emergency_wait_sp_min', '無')}`～`{sim.get('emergency_wait_sp_max', '無')}`｜距 30 SP 的差距 `{sim.get('emergency_wait_sp_min_gap', '無')}`～`{sim.get('emergency_wait_sp_max_gap', '無')}`｜自然回 SP `{sim.get('emergency_wait_natural_sp', 0)}`｜普攻次數 `{sim.get('emergency_wait_normal_attacks', 0)}`｜普攻回 SP `{sim.get('emergency_wait_normal_sp', 0)}`｜等待期間其他技能施放 `{sim.get('emergency_wait_other_casts', 0)}` 次"
-            f"\n* **V18 治療排程診斷**：HP ≤60% 觸發步數 `{sim.get('healing_trigger_steps', 0)}`｜HP ≤40% 緊急治療步數 `{sim.get('healing_critical_steps', 0)}`｜治療可用步數 `{sim.get('healing_ready_steps', 0)}`｜治療 SP 等待事件 `{sim.get('healing_wait_sp_events', 0)}`｜40%～60% 核心 SP 不足以兼顧治療的步數 `{sim.get('healing_core_sp_insufficient_steps', 0)}`｜SP 足夠而允許核心的步數 `{sim.get('healing_core_allowed_steps', 0)}`｜核心實際先於治療施放次數 `{sim.get('healing_core_cast_before_heal', 0)}`｜核心因治療保留而阻擋步數 `{sim.get('core_affordable_blocked_by_healing_steps', 0)}`"
-            f"\n* **第四招預測診斷**：預測檢查 `{sim.get('fourth_forecast_checks', 0)}` 次｜預測通過 `{sim.get('fourth_forecast_passes', 0)}` 次｜實際第四招施放 `{sim.get('fourth_forecast_casts', 0)}` 次｜平均預測剩餘 SP `{sim.get('fourth_forecast_avg_projected_sp', '無')}`"
+            f"\n* **緊急治療 SP 診斷**：HP ≤60% 且治療已就緒等待步數 `{sim.get('emergency_wait_steps', 0)}`｜等待期間 SP 範圍 `{sim.get('emergency_wait_sp_min', '無')}`～`{sim.get('emergency_wait_sp_max', '無')}`｜距 30 SP 的差距 `{sim.get('emergency_wait_sp_min_gap', '無')}`～`{sim.get('emergency_wait_sp_max_gap', '無')}`｜自然回 SP `{sim.get('emergency_wait_natural_sp', 0)}`｜普攻次數 `{sim.get('emergency_wait_normal_attacks', 0)}`｜普攻回 SP `{sim.get('emergency_wait_normal_sp', 0)}`｜等待期間其他技能施放 `{sim.get('emergency_wait_other_casts', 0)}` 次"
+            f"\n* **V20 治療排程診斷**：HP ≤70% 觸發步數 `{sim.get('healing_trigger_steps', 0)}`｜HP ≤60% 緊急治療步數 `{sim.get('healing_critical_steps', 0)}`｜治療可用步數 `{sim.get('healing_ready_steps', 0)}`｜治療 SP 等待事件 `{sim.get('healing_wait_sp_events', 0)}`｜40%～60% 核心 SP 不足以兼顧治療的步數 `{sim.get('healing_core_sp_insufficient_steps', 0)}`｜SP 足夠而允許核心的步數 `{sim.get('healing_core_allowed_steps', 0)}`｜核心實際先於治療施放次數 `{sim.get('healing_core_cast_before_heal', 0)}`｜核心因治療保留而阻擋步數 `{sim.get('core_affordable_blocked_by_healing_steps', 0)}`"
+            f"\n* **副攻預測診斷**：預測檢查 `{sim.get('fourth_forecast_checks', 0)}` 次｜預測通過 `{sim.get('fourth_forecast_passes', 0)}` 次｜實際第四招施放 `{sim.get('fourth_forecast_casts', 0)}` 次｜平均預測剩餘 SP `{sim.get('fourth_forecast_avg_projected_sp', '無')}`"
         )
     else:
         sim_report = "\n📊 **【DPS 模擬略過】**：知識庫未提供可辨識的速度種族值；四招推薦仍可正常產生。"
@@ -980,6 +1004,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
+# V20：主力攻擊優先、副攻依剋屬排序；HP 70% 觸發治療、60% 緊急保護，並預留治療 SP；統計攻擊增益覆蓋率。
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
 # V18：HP ≤40% 時治療絕對優先；HP 40%～60% 時，核心技能僅可在施放後仍保留足夠治療 SP 的條件下先行施放.
 # V17：修正第四招預測通過／實際施放統計，區分核心 CD 重疊與核心 SP 足夠時遭治療優先權阻擋；不改變戰鬥排程規則。
