@@ -453,7 +453,9 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd)) * claw_mult
                     projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                     required_sp = core_sp + reserve_sp
-                    if projected_sp + 1e-9 < required_sp:
+                    # 第三招輔助可多使用最多 5 SP；讓增益更容易在核心技能施放前補上。
+                    support_tolerance = 5.0 if name == (moves[2] if len(moves) > 2 else None) else 0.0
+                    if projected_sp + 1e-9 < required_sp - support_tolerance:
                         continue
             elif sk['prio'] == 2:
                 if cur_sp < info['sp']:
