@@ -535,7 +535,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             casts[name] += 1
             if core and name == core['name']:
                 core_streak += 1
-            elif core_streak >= 3:
+            elif core_streak >= 3 and name == fourth_name:
+                # 治療／輔助施放後不結束穿插；直到第四招成功施放才重置核心連續次數。
                 core_streak = 0
                 if force_interleave:
                     interleave_cursor = (active_list.index(sk) + 1) % len(active_list)
