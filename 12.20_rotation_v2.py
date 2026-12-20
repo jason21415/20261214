@@ -761,6 +761,42 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
 
+    # 集中解析 PvE 指定欄位；未指定時維持原本自動配招。
+    def parse_named_list(labels):
+        for label in labels:
+            match = re.search(label + r'\\s*[：:]\\s*([^\\n]+)', query, re.I)
+            if match:
+                return [x.strip() for x in re.split(r'[、,，；;]+', match.group(1)) if x.strip()]
+        return []
+
+    player_moves_requested = parse_named_list([r'玩家指定技能', r'指定技能'])
+    player_ability_requested = parse_named_list([r'玩家指定特性', r'指定特性'])
+    opponent_moves_requested = parse_named_list([r'世界王指定技能', r'對手指定技能'])
+    opponent_ability_requested = parse_named_list([r'世界王指定特性', r'對手指定特性'])
+    specified_errors = []
+    opponent_validation_notes = []
+
+    if player_moves_requested:
+        invalid = [m for m in player_moves_requested if m not in all_moves_set]
+        if invalid:
+            specified_errors.append("玩家指定技能無效或不在可學技能清單：" + "、".join(invalid))
+        elif len(player_moves_requested) > 4:
+            specified_errors.append("玩家指定技能最多只能指定四招。")
+        else:
+            first_info = get_move(move_db, player_moves_requested[0])
+            if not first_info or first_info['power'] <= 0 or first_info['cat'] not in ('物理', '特殊'):
+                specified_errors.append("玩家指定技能的第一招必須是有效攻擊技能。")
+            elif (role == "物攻流" and first_info['cat'] != '物理') or (role == "特攻流" and first_info['cat'] != '特殊'):
+                specified_errors.append("玩家指定技能的第一招與指定物攻／特攻流派不符。")
+
+    if player_ability_requested:
+        ability_text = re.search(r'特性：([^\\n]+)', poke_context)
+        available = [x.strip() for x in re.split(r'[/／、,，\\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        if len(player_ability_requested) != 1 or player_ability_requested[0] not in available:
+            specified_errors.append("玩家指定特性無效或不在該寶可夢的特性清單。")
+        else:
+            opponent_validation_notes.append("玩家指定特性：" + player_ability_requested[0] + "（已驗證；效果尚未納入模擬）。")
+
     opponent_types=[]
     if wb_name:
         opponent_types=WORLD_BOSS_DB[wb_name][0]
@@ -768,6 +804,31 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         om=re.search(r'屬性：([^\n]+)',opp_context)
         if om:
             opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
+
+    # 對手指定資料先驗證；目前不建立完整敵方 AI。
+    if opponent_moves_requested:
+        opp_learnset = (learnset_db or {}).get(opp_target, "") if opp_target else ""
+        opp_move_line = re.search(r'(?:可學招式|可學技能)[^：:\\n]*[：:]\\s*([^\\n]+)', opp_context)
+        known_opp_moves = set(x.strip() for x in re.split(r'[、,，]', opp_learnset or (opp_move_line.group(1) if opp_move_line else "")) if x.strip())
+        invalid = [m for m in opponent_moves_requested if m not in move_db or (known_opp_moves and m not in known_opp_moves)]
+        if invalid:
+            specified_errors.append("對手指定技能無效或不在可確認的技能清單：" + "、".join(invalid))
+        elif not known_opp_moves and not wb_name:
+            opponent_validation_notes.append("對手指定技能存在於技能資料庫，但缺少可學技能清單，無法確認是否可學。")
+        opponent_validation_notes.append("對手指定技能已解析；尚未納入敵方攻擊排程。")
+
+    if opponent_ability_requested:
+        ability_text = re.search(r'特性：([^\\n]+)', opp_context)
+        available = [x.strip() for x in re.split(r'[/／、,，\\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        if wb_name == '原始固拉多':
+            available.append('終結之地')
+        if len(opponent_ability_requested) != 1 or opponent_ability_requested[0] not in available:
+            specified_errors.append("對手指定特性無效或不在可確認的特性清單。")
+        else:
+            opponent_validation_notes.append("對手指定特性：" + opponent_ability_requested[0] + "（效果尚未納入敵方模擬）。")
+
+    if specified_errors:
+        opponent_validation_notes.extend(specified_errors)
 
     valid_attacks = []
     for m in all_moves:
@@ -841,6 +902,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     if not core_pool:
         selected = []
+    # 指定技能通過驗證後，依輸入順序決定技能位置。
+    if player_moves_requested and not specified_errors:
+        selected = list(player_moves_requested)
     sim=(simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,effective_atk,effective_spa,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types,effective_speed,max_hp)
          if effective_speed is not None else {'sp_cap':100,'reserve_sp':0,'core_sp':0,'usable_pool':100,'casts':{m:0 for m in selected[:4]},'total_dmg':0,'avg_dps':0.0,'crit_pct':0.0})
     slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（指定對手剋屬）"]
@@ -878,6 +942,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     if not poke_context:
         keep_lines=["未取得目標寶可夢的專屬圖鑑資料；能力值與屬性未能確認。"]
     opponent_line = f"**對手：** {opponent_info}"
+    if opponent_validation_notes:
+        move_lines.append("**指定資料檢查：** " + "；".join(opponent_validation_notes))
     return {"target_name":target,"clean_context":'\n'.join(keep_lines),"calc_result":calc_result,
             "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
