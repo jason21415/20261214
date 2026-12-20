@@ -227,7 +227,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
     damage_events = 0
     total_damage_taken = 0.0
     total_healing_done = 0.0
-    heal_sp_skips = 0
+    heal_sp_wait_steps = 0
     core = next((x for x in active_list if x['prio'] == 2), None)
     core_sp = core['info']['sp'] if core else 0.0
     diagnostics = {
@@ -308,7 +308,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             if sk['healing']:
                 if hp_max <= 0 or hp_current > hp_max * HEAL_TRIGGER_HP_FRACTION or cur_sp < info['sp']:
                     if hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION and cur_sp < info['sp']:
-                        heal_sp_skips += 1
+                        heal_sp_wait_steps += 1
                     continue
             elif sk['prio'] == 1:
                 is_debuff = ('debuff' in tag) or name in DEF_DEBUFFS
@@ -469,7 +469,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         'crit_pct': round(crit_rate * 100, 2),
         'hp_max': round(hp_max, 1), 'hp_current': round(hp_current, 1),
         'damage_events': damage_events, 'damage_taken': round(total_damage_taken, 1),
-        'healing_done': round(total_healing_done, 1), 'heal_sp_skips': heal_sp_skips,
+        'healing_done': round(total_healing_done, 1), 'heal_sp_wait_steps': heal_sp_wait_steps,
         'diagnostics': {
             **diagnostics,
             'core_ready_waiting_at_end': core_ready_since is not None,
@@ -497,6 +497,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
 
 def format_move_line(slot_label: str, move_name: str, move_db: dict, cast_cnt: int) -> str:
     info = get_move(move_db, move_name)
+    display_cd = HEALING_CD_SEC if move_name == '羽棲' else (info['cd'] if info else 0)
     if move_name == '鎖定': return f"{slot_label}：`鎖定`【被動｜0 SP｜CD 1s｜常駐（會心率 +20%）】"
     if move_name == '蓄力': return f"{slot_label}：`蓄力`【主動｜12 SP｜CD 2s｜5分鐘施放 `{cast_cnt}` 次】"
     if info['cat']=='變化' and info['tag']!='heal' and info['power']<=0:
@@ -505,7 +506,7 @@ def format_move_line(slot_label: str, move_name: str, move_db: dict, cast_cnt: i
     extra=f"｜{info['hits']}段" if info['hits']>1 else ""
     if info['pmin']>0 and info['pmax']>=info['pmin']: extra+=f"｜浮動威力 {info['pmin']}-{info['pmax']}（模擬採平均）"
     if info['condition']: extra+=f"｜條件：{info['condition']}"
-    return f"{slot_label}：`{move_name}`（{info['type']}／{info['cat']}｜威力 {info['power']}{extra}｜命中 {info['accuracy']}｜耗 `{info['sp']}` SP｜CD `{info['cd']}s`｜施放 **`{cast_cnt}` 次**）"
+    return f"{slot_label}：`{move_name}`（{info['type']}／{info['cat']}｜威力 {info['power']}{extra}｜命中 {info['accuracy']}｜耗 `{info['sp']}` SP｜CD `{display_cd}s`｜施放 **`{cast_cnt}` 次**）"
 def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str) -> dict:
     move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
     target, opp_target = (pokemon_name or "").strip(), (opponent_name or "").strip()
@@ -661,7 +662,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         report_aspd = 200.0 - 50.0 * report_attack_interval
         sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
         dg = sim.get('diagnostics', {})
-        hp_report = (f"* **固定受傷／治療模型**：最大 HP `{sim.get('hp_max', 0)}`｜每 10 秒受傷 `{sim.get('hp_max', 0) * DAMAGE_FRACTION:.1f}`（10%）｜治療觸發 HP ≤ 60%｜累計受傷 `{sim.get('damage_taken', 0)}`（{sim.get('damage_events', 0)} 次）｜累計治療 `{sim.get('healing_done', 0)}`｜治療 SP 不足跳過 `{sim.get('heal_sp_skips', 0)}` 次｜結束 HP `{sim.get('hp_current', 0)}/{sim.get('hp_max', 0)}`" if sim.get('hp_max', 0) > 0 else "* **固定受傷／治療模型**：未取得 HP 種族值，已停用受傷與治療模擬")
+        hp_report = (f"* **固定受傷／治療模型**：最大 HP `{sim.get('hp_max', 0)}`｜每 10 秒受傷 `{sim.get('hp_max', 0) * DAMAGE_FRACTION:.1f}`（10%）｜治療觸發 HP ≤ 60%｜累計受傷 `{sim.get('damage_taken', 0)}`（{sim.get('damage_events', 0)} 次）｜累計治療 `{sim.get('healing_done', 0)}`｜治療 SP 不足等待步數 `{sim.get('heal_sp_wait_steps', 0)}`（每步 0.1 秒）｜結束 HP `{sim.get('hp_current', 0)}/{sim.get('hp_max', 0)}`" if sim.get('hp_max', 0) > 0 else "* **固定受傷／治療模型**：未取得 HP 種族值，已停用受傷與治療模擬")
         sim_report += "\n" + hp_report
         sim_report += (
             f"\n* **SP 排程診斷**：第四招允許核心延遲最多 0.5s｜核心 SP 不足步數 `{dg.get('core_sp_shortage_steps', 0)}`｜"
