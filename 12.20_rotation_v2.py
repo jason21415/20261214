@@ -347,6 +347,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
         healing_critical = (hp_max > 0 and hp_current <= hp_max * HEAL_CRITICAL_HP_FRACTION)
         ready_heals = [h for h in active_list if h['healing'] and t >= h['next_t'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0]
         healing_due = bool(healing_triggered and ready_heals)
+        # 只有目前 SP 足以施放至少一招可用治療技能時，才暫停其他技能。
+        healing_can_cast = bool(healing_due and any(cur_sp >= h['info']['sp'] for h in ready_heals))
         # 40%～60% HP：核心技能只有在施放後仍保留至少一招可用治療技能的 SP 時，才可先行施放。
         # HP <=40%：治療絕對優先，不允許核心技能插隊。
         healing_reserve_sp = min((h['info']['sp'] for h in ready_heals), default=0.0)
@@ -386,7 +388,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             if t < sk['next_t']:
                 continue
             # 治療已就緒時，除 40%～60% HP 且施放核心後仍保有治療 SP 外，其他技能不得插隊。
-            if healing_due and not sk['healing'] and not (core_can_precede_heal and sk['name'] == core['name']):
+            if healing_can_cast and not sk['healing'] and not (core_can_precede_heal and sk['name'] == core['name']):
                 continue
 
             heal_fraction = get_heal_fraction(name, info, battle_mode, is_wb) if sk['healing'] else 0.0
