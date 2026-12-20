@@ -300,12 +300,13 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                     continue
                 if cur_sp < info['sp']:
                     continue
-                wait_to_core = max(0.0, core['next_t'] - t)
-                recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
+                recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
                 projected_natural_sp = recoverable_time * 5.0 * claw_mult
-                # 預測核心冷卻期間的普攻回能；排除本次施放前後搖鎖定時間。
                 actual_iv = calc_attack_interval(effective_speed)
-                projected_attack_count = int(recoverable_time / actual_iv)
+                # 依下一次普攻時間相位估算，並扣除 0.1 秒避免高估回能。
+                first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
+                attack_window = core['next_t'] - first_attack_t - 0.1
+                projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
                 projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
                 projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
                 if projected_sp + 1e-9 < core_sp + reserve_sp:
