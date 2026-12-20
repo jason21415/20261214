@@ -517,7 +517,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     core_txt = f"核心技能需求 `{sim['core_sp']} SP`（依冷卻與回能動態保留）" if sim['core_sp'] > 0 else "未設定核心攻擊技能"
     report_attack_interval = calc_attack_interval(effective_speed, attack_speed_bonus)
     report_aspd = 200.0 - 50.0 * report_attack_interval
-    sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
+    sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **攻速模型**：有效速度 `{effective_speed:g}`｜攻速加成 `{attack_speed_bonus:.1%}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
     keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
     if not all_moves:
         move_lines=["資料不足：learnset_db 未提供此寶可夢的可學技能清單，為避免推薦未確認可學的招式，已停止配招計算。"]
@@ -527,6 +527,6 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":('\n'.join(move_lines)+"\n"+sim_report) if all_moves else move_lines[0],
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
-# V6：核心冷卻期間的 SP 預測同時計入自然回復與普攻命中回能；
-# 健美／劍舞達 2 層後只在共同期限剩餘 3 秒內刷新，不再等到完全消失；
-# SP 報告不再把上限誤稱為可用循環池。
+# V7：普攻間隔改用遊戲公式，以有效速度與攻速加成分開計算；
+# 普攻 SP 預測依相同普攻間隔估算可發生的普攻次數；
+# 模擬採 0.1 秒時間步進、450ms 技能硬直，不模擬伺服器網路延遲。
