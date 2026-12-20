@@ -919,8 +919,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         return next((m for m in candidates if m in all_moves_set and m not in selected),None)
 
     heals = [m for m in all_moves if (i := get_move(move_db,m)) and is_healing_move(m,i)]
-    atk_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
-                 (m in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC) or i['tag'] in ('buff_1','buff_2'))]
+    # 只選擇能提升目前輸出流派的攻擊增益，避免特攻流誤選劍舞／健美等物攻技能。
+    atk_buffs = [m for m in all_moves if get_move(move_db,m) and
+                 m in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC)]
     def_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
                    (m in DEF_DEBUFFS or 'debuff_def' in i['tag'])]
     speed_moves = [m for m in all_moves if (i := get_move(move_db,m)) and
