@@ -364,7 +364,7 @@ def format_move_line(slot_label: str, move_name: str, move_db: dict, cast_cnt: i
     if info['pmin']>0 and info['pmax']>=info['pmin']: extra+=f"｜浮動威力 {info['pmin']}-{info['pmax']}（模擬採平均）"
     if info['condition']: extra+=f"｜條件：{info['condition']}"
     return f"{slot_label}：`{move_name}`（{info['type']}／{info['cat']}｜威力 {info['power']}{extra}｜命中 {info['accuracy']}｜耗 `{info['sp']}` SP｜CD `{info['cd']}s`｜施放 **`{cast_cnt}` 次**）"
-def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, effective_speed: float = 135.0, attack_speed_bonus: float = 0.0) -> dict:
+def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, effective_speed: float, attack_speed_bonus: float = 0.0) -> dict:
     move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
     target, opp_target = (pokemon_name or "").strip(), (opponent_name or "").strip()
     if not target:
