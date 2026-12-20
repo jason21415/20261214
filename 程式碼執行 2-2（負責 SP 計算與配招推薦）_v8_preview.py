@@ -1,0 +1,529 @@
+import re
+
+WEAKNESS_CHART = {
+    '一般': {'格鬥'}, '火': {'水', '地面', '岩石'}, '水': {'草', '電'},
+    '草': {'火', '冰', '毒', '飛行', '蟲'}, '電': {'地面'}, '冰': {'火', '格鬥', '岩石', '鋼'},
+    '格鬥': {'飛行', '超能力', '妖精'}, '毒': {'地面', '超能力'}, '地面': {'水', '草', '冰'},
+    '飛行': {'電', '冰', '岩石'}, '超能力': {'蟲', '幽靈', '惡'}, '蟲': {'火', '飛行', '岩石'},
+    '岩石': {'水', '草', '格鬥', '地面', '鋼'}, '幽靈': {'幽靈', '惡'}, '龍': {'冰', '龍', '妖精'},
+    '惡': {'格鬥', '蟲', '妖精'}, '鋼': {'火', '格鬥', '地面'}, '妖精': {'毒', '鋼'}
+}
+RESIST_CHART = {
+    '一般': {'幽靈'}, '火': {'火', '草', '冰', '蟲', '鋼', '妖精'}, '水': {'火', '水', '冰', '鋼'},
+    '草': {'水', '草', '電', '地面'}, '電': {'電', '飛行', '鋼'}, '冰': {'冰'},
+    '格鬥': {'蟲', '岩石', '惡'}, '毒': {'草', '格鬥', '毒', '蟲', '妖精'}, '地面': {'毒', '岩石', '電'},
+    '飛行': {'草', '格鬥', '蟲', '地面'}, '超能力': {'格鬥', '超能力'}, '蟲': {'草', '格鬥', '地面'},
+    '岩石': {'一般', '火', '毒', '飛行'}, '幽靈': {'毒', '蟲', '一般', '格鬥'}, '龍': {'火', '水', '草', '電'},
+    '惡': {'幽靈', '惡', '超能力'}, '鋼': {'一般', '草', '冰', '飛行', '超能力', '蟲', '岩石', '龍', '鋼', '妖精', '毒'},
+    '妖精': {'格鬥', '蟲', '惡', '龍'}
+}
+ABILITY_IMMUNITY_CHART = {
+    '終結之地': {'水'}, '始源之海': {'火'}, '飄浮': {'地面'}, '儲水': {'水'}, '引水': {'水'},
+    '乾燥皮膚': {'水'}, '引火': {'火'}, '焦炭': {'火'}, '避雷針': {'電'}, '電氣引擎': {'電'},
+    '蓄電': {'電'}, '食草': {'草'}, '食土': {'地面'},
+    '神奇守護': {'一般', '格鬥', '毒', '地面', '蟲', '鋼', '水', '草', '電', '超能力', '冰', '龍', '妖精'}
+}
+TYPE_BOOST_ITEMS = {
+    '絲綢圍巾': '一般', '黑帶': '格鬥', '拳頭石板': '格鬥', '銳利鳥嘴': '飛行', '藍天石板': '飛行',
+    '毒針': '毒', '劇毒寶珠': '毒', '猛毒石板': '毒', '柔軟沙子': '地面', '大地石板': '地面',
+    '硬石頭': '岩石', '岩石石板': '岩石', '銀粉': '蟲', '玉蟲石板': '蟲', '詛咒之符': '幽靈',
+    '妖怪石板': '幽靈', '金屬膜': '鋼', '鋼鐵石板': '鋼', '木炭': '火', '火球石板': '火',
+    '神秘水滴': '水', '水滴石板': '水', '潮濕岩石': '水', '奇蹟種子': '草', '碧綠石板': '草',
+    '磁鐵': '電', '雷電石板': '電', '彎曲的湯匙': '超能力', '神奇石板': '超能力',
+    '不融冰': '冰', '冰柱石板': '冰', '龍之牙': '龍', '龍之石板': '龍', '黑色眼鏡': '惡',
+    '惡顏石板': '惡', '妖精之羽': '妖精', '精靈石板': '妖精'
+}
+OTHER_SPECIFIED_ITEMS = ['焦點鏡 Lv2', '焦點鏡Lv2', '焦點鏡2', '焦點鏡', '生命寶珠', '吃剩的東西', '講究頭帶', '講究眼鏡', '講究圍巾', '達人帶', '貝殼之鈴']
+WORLD_BOSS_DB = {
+    '裝甲超夢': (['超能力'], set(), 2, 8200, 16400), '閃電鳥': (['電', '飛行'], set(), 2, 10800, 27000),
+    '急凍鳥': (['冰', '飛行'], set(), 3, 15000, 37500), '原始蓋歐卡': (['水'], {'火'}, 2, 16000, 34000),
+    '火焰鳥': (['火', '飛行'], set(), 3, 26400, 66000), '原始固拉多': (['火', '地面'], {'水', '電'}, 3, 27000, 57000),
+    '超級烈空坐': (['龍', '飛行'], set(), 3, 30000, 60000),
+}
+ATK_BUFFS_PHYS = ['破殼', '龍之舞', '換檔', '劍舞', '健美', '腹鼓', '磨爪', '聚氣']
+ATK_BUFFS_SPEC = ['破殼', '蝶舞', '螢火', '詭計', '冥想', '充電光束', '聚氣']
+DEF_DEBUFFS = ['刺耳聲', '金屬音', '假哭', '酸液炸彈', '溶化', '鬼面', '搖尾巴', '瞪眼', '挑釁', '電磁波', '劇毒']
+SPEED_MOVES = ['高速移動', '岩切', '身體輕量化', '順風']
+OTHER_BUFFS = ['鐵壁', '溶化', '瞬間失憶', '宇宙力量', '屏障', '縮入殼中', '變硬', '蓄力', '大晴天', '求雨', '沙暴', '冰雹', '電氣場地', '青草場地', '薄霧場地', '精神場地']
+WEATHER_SET = {'大晴天', '求雨', '沙暴', '冰雹'}
+STIFFNESS_SEC, BUFF_DURATION_SEC, WEATHER_DURATION_SEC, WEATHER_CD_SEC = 0.45, 30.0, 30.0, 45.0
+
+def get_move(move_db: dict, name: str) -> dict:
+    raw = move_db.get(name)
+    if raw is None: return None
+    p = str(raw).split('|')
+    while len(p) < 6: p.append('')
+    # 2-1 將 metadata 放在第 8 欄，欄位之間以分號分隔。
+    # 同時兼容未來改成以 | 分欄的格式。
+    meta = {}
+    for raw_field in p[6:]:
+        for field in raw_field.split(';'):
+            if '=' in field:
+                k, v = field.split('=', 1)
+                meta[k.strip()] = v.strip()
+    try: power, sp, cd = float(p[2]), float(p[3]), float(p[4])
+    except (ValueError, IndexError): return None
+    return {'type':p[0], 'cat':p[1], 'power':power, 'sp':sp,
+            'cd':WEATHER_CD_SEC if name in WEATHER_SET else cd, 'tag':p[5],
+            'meta':meta, 'accuracy':meta.get('accuracy','必中'),
+            'hits':max(1,int(float(meta.get('hits',1) or 1))),
+            'duration':float(meta.get('duration',0) or 0),
+            'interval':float(meta.get('interval',0) or 0),
+            'pmin':float(meta.get('pmin',0) or 0),
+            'pmax':float(meta.get('pmax',0) or 0),
+            'condition':meta.get('condition','')}
+
+def get_effective_power(info: dict, condition_probability=None) -> float:
+    # 條件型威力不可當成隨機區間平均；機率未知時只採基本威力。
+    if info['condition'] and info['pmax'] > info['power']:
+        if condition_probability is not None:
+            return info['power'] + (info['pmax'] - info['power']) * max(0.0, min(1.0, condition_probability))
+        return info['power']
+    # 純隨機浮動威力採上下限算術平均。
+    if info['pmin'] > 0 and info['pmax'] >= info['pmin']:
+        return (info['pmin'] + info['pmax']) / 2.0
+    return info['power']
+
+def get_type_multiplier(move_type: str, defender_types: list, immunity: set = None) -> float:
+    if immunity and move_type in immunity: return 0.0
+    mult = 1.0
+    for defender_type in defender_types or []:
+        if move_type in WEAKNESS_CHART.get(defender_type,set()): mult *= 2.0
+        elif move_type in RESIST_CHART.get(defender_type,set()): mult *= 0.5
+    return mult
+
+def get_support_prio(name: str, tag: str) -> int:
+    if name in (ATK_BUFFS_PHYS + ATK_BUFFS_SPEC): return 1
+    if name in DEF_DEBUFFS or 'debuff_def' in tag: return 2
+    if name in SPEED_MOVES or 'speed' in tag: return 3
+    if name in OTHER_BUFFS or tag in ('buff', 'buff_1', 'buff_2', 'weather', 'active_double'): return 4
+    if 'debuff' in tag: return 5
+    return 6
+
+def calc_opponent_weaknesses(opp_types: list) -> set:
+    if not opp_types: return set()
+    weak, resist = set(), set()
+    for t in opp_types:
+        weak.update(WEAKNESS_CHART.get(t, set()))
+        resist.update(RESIST_CHART.get(t, set()))
+    return weak - resist
+def is_healing_move(name: str, info: dict) -> bool:
+    return info.get('tag') == 'heal' or name in (
+        '自我再生', '羽棲', '生蛋', '喝牛奶', '偷懶', '回復指令',
+        '晨光', '光合作用', '月光', '祈願', '治癒波動', '水流環',
+        '扎根', '睡覺'
+    )
+
+def get_buff_stages(name: str, tag: str) -> int:
+    # 健美與劍舞共用攻擊增益池；每次只增加 1 層。
+    if name in ('健美', '劍舞'):
+        return 1
+    if tag == 'buff_2' or name in ('詭計', '螢火', '破殼', '龍之舞', '蝶舞'):
+        return 2
+    if tag in ('buff_1', 'buff', 'buff_other'):
+        return 1
+    if name in ATK_BUFFS_PHYS + ATK_BUFFS_SPEC:
+        return 1
+    return 0
+
+def is_support_move(name: str, info: dict) -> bool:
+    tag = info.get('tag', '')
+    return (
+        info.get('cat') == '變化'
+        or tag in ('buff', 'buff_1', 'buff_2', 'buff_spd', 'buff_other',
+                   'debuff', 'debuff_def', 'weather', 'active_double')
+        or name in DEF_DEBUFFS + SPEED_MOVES + OTHER_BUFFS
+        or name in ATK_BUFFS_PHYS + ATK_BUFFS_SPEC
+    )
+
+
+def calc_attack_interval(effective_speed: float) -> float:
+    # 簡化模型：不模擬性格、速度特性、道具及戰鬥中的臨時速度變化。
+    # 遊戲公式：普攻間隔(ms) = 1700 * 135 / (有效速度 + 135)。
+    speed = max(0.0, float(effective_speed))
+    interval_ms = 1700.0 * 135.0 / (speed + 135.0)
+    return max(0.001, interval_ms / 1000.0)
+
+def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, opp_imm: set,
+                  atk_stat: int, spa_stat: int, atk_speed: float = 1.0, ref_atk_cd: float = 0.9,
+                  has_claw: bool = False, boost_pills: int = 0, hit_per_sec: float = 0.0,
+                  battle_mode: str = "PvE", target_spd_mult: float = 1.0, boss_max_hp: int = 0,
+                  boosted_type: str = "", user_item: str = "", opponent_types: list = None, effective_speed: float = 135.0) -> dict:
+    sp_cap = 100.0 + max(0, min(5, boost_pills)) * 10.0
+    move_info = {m: get_move(move_db, m) for m in moves}
+    heal_names = {m for m, info in move_info.items() if info and is_healing_move(m, info)}
+    reserve_sp = sp_cap * 0.40 if heal_names else 0.0
+    cur_sp = sp_cap
+    crit_rate = min(
+        1.0,
+        0.0625
+        + (0.1875 if user_item in ('焦點鏡 Lv2', '焦點鏡Lv2', '焦點鏡2')
+           else (0.0625 if user_item == '焦點鏡' else 0.0))
+        + (0.20 if '鎖定' in moves else 0.0)
+    )
+    skill_crit_mult, atk_crit_mult = 1.0 + crit_rate, 1.0 + crit_rate * 0.5
+    item_all_mult = 1.3 if user_item in ('生命寶珠', '講究頭帶', '講究眼鏡') else 1.0
+    claw_mult = 1.2 if has_claw or user_item == '先制之爪' else 1.0
+    is_wb = battle_mode == '世界王' or boss_max_hp > 0
+
+    active_list = []
+    for m in moves:
+        if m == '鎖定':
+            continue
+        info = move_info.get(m)
+        if not info:
+            continue
+        tag = info['tag']
+        weather = m in WEATHER_SET or tag == 'weather'
+        healing = is_healing_move(m, info)
+        support = is_support_move(m, info) and not healing
+        if weather:
+            cd = max(info['cd'], WEATHER_CD_SEC)
+        else:
+            # 增益持續時間與技能冷卻分開處理；無期限自身增益效果最多維持 30 秒，
+            # 不代表技能本身必須有 30 秒冷卻。
+            cd = max(info['cd'], STIFFNESS_SEC)
+        if healing:
+            prio = 0
+        elif support:
+            prio = 1
+        elif m == (moves[0] if moves else ''):
+            prio = 2
+        else:
+            prio = 3
+        active_list.append({
+            'name': m, 'info': info, 'cd': cd, 'next_t': 0.0,
+            'prio': prio, 'sub': get_support_prio(m, tag) if support else 0,
+            'weather': weather, 'healing': healing
+        })
+
+    casts = {m: 0 for m in moves}
+    buffs, debuffs = [], []
+    # 健美與劍舞共用同一攻擊增益層數及持續時間。
+    attack_buff_stacks = 0
+    attack_buff_expiry = 0.0
+    total_dmg = 0.0
+    stiff_until = 0.0
+    next_atk_t = 0.0
+    base_stat = max(atk_stat, spa_stat)
+    damage_since_heal = 0.0
+    core = next((x for x in active_list if x['prio'] == 2), None)
+    core_sp = core['info']['sp'] if core else 0.0
+
+    for step in range(3000):
+        t = round(step * 0.1, 1)
+        buffs = [b for b in buffs if b[0] > t]
+        debuffs = [d for d in debuffs if d[0] > t]
+        if attack_buff_stacks and t >= attack_buff_expiry:
+            attack_buff_stacks = 0
+            attack_buff_expiry = 0.0
+        buff_stacks = min(6, sum(b[1] for b in buffs))
+        debuff_stacks = min(6, sum(d[1] for d in debuffs))
+        total_atk_stacks = min(6, buff_stacks + attack_buff_stacks)
+        dmg_mult = (1.0 + total_atk_stacks * 0.25) * (1.0 + debuff_stacks * 0.20)
+        # V8 簡化：速度增益不納入 DPS 模擬，避免使用未確認的倍率。
+
+        if hit_per_sec > 0:
+            hurt_mult = max(0.0, atk_speed) if is_wb else 1.0
+            cur_sp = min(sp_cap, cur_sp + hit_per_sec * 0.1 * 3.0 * hurt_mult)
+            damage_since_heal += hit_per_sec * 0.1
+
+        if t < stiff_until:
+            continue
+
+        cur_sp = min(sp_cap, cur_sp + 0.1 * 5.0 * claw_mult)
+        casted = False
+
+        for sk in sorted(active_list, key=lambda x: (x['prio'], x['sub'], x['next_t'])):
+            info, name, tag = sk['info'], sk['name'], sk['info']['tag']
+            if t < sk['next_t']:
+                continue
+            # 有治療技能時，非治療技能不得動用 40% 治療安全預留。
+            if not sk['healing'] and cur_sp - info['sp'] < reserve_sp:
+                continue
+
+            if sk['healing']:
+                if damage_since_heal <= 0 or cur_sp < info['sp']:
+                    continue
+            elif sk['prio'] == 1:
+                is_debuff = ('debuff' in tag) or name in DEF_DEBUFFS
+                is_shared_atk_buff = name in ('健美', '劍舞')
+                current_stacks = (
+                    min(6, sum(d[1] for d in debuffs)) if is_debuff
+                    else (attack_buff_stacks if is_shared_atk_buff else min(6, sum(b[1] for b in buffs)))
+                )
+                stack_limit = 2 if is_shared_atk_buff else 6
+                if sk['weather'] and any(b[2] == 'weather' for b in buffs):
+                    continue
+                if not sk['weather'] and current_stacks >= stack_limit:
+                    # 健美／劍舞共用增益已滿層時，不重複疊層；
+                    # 但在共同期限剩餘 3 秒內，允許其中一招刷新整組持續時間。
+                    refresh_shared_buff = (
+                        name in ('健美', '劍舞')
+                        and attack_buff_stacks >= 2
+                        and 0 < attack_buff_expiry - t <= 3.0
+                    )
+                    if not refresh_shared_buff:
+                        continue
+                if cur_sp < info['sp']:
+                    continue
+                # 治療以外的輔助技能也不能挪用核心技能所需 SP。
+                # 只有在輔助施放後，預計核心冷卻結束時仍能支付核心技能，才允許施放。
+                if core and name != core['name']:
+                    wait_to_core = max(0.0, core['next_t'] - t)
+                    recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
+                    projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                    # 預測核心冷卻期間的普攻回能；排除本次施放前後搖鎖定時間。
+                    actual_iv = calc_attack_interval(effective_speed)
+                    projected_attack_count = int(recoverable_time / actual_iv)
+                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
+                    projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                    if projected_sp + 1e-9 < core_sp + reserve_sp:
+                        continue
+            elif sk['prio'] == 2:
+                if cur_sp < info['sp']:
+                    continue
+            else:
+                # 第四招只在核心技能冷卻期間作為填充技能。
+                # 以施放第四招後、核心技能冷卻結束時的可預期 SP 判斷，
+                # 自然回復須扣除本次技能前後搖鎖定時間。
+                if not core or core['next_t'] <= t:
+                    continue
+                if cur_sp < info['sp']:
+                    continue
+                wait_to_core = max(0.0, core['next_t'] - t)
+                recoverable_time = max(0.0, wait_to_core - STIFFNESS_SEC)
+                projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                # 預測核心冷卻期間的普攻回能；排除本次施放前後搖鎖定時間。
+                actual_iv = calc_attack_interval(effective_speed)
+                projected_attack_count = int(recoverable_time / actual_iv)
+                projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
+                projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                if projected_sp + 1e-9 < core_sp + reserve_sp:
+                    continue
+
+            cur_sp -= info['sp']
+            sk['next_t'] = t + sk['cd']
+            stiff_until = t + STIFFNESS_SEC
+            casts[name] += 1
+            casted = True
+
+            if sk['healing']:
+                damage_since_heal = 0.0
+            elif ('debuff' in tag) or name in DEF_DEBUFFS:
+                stages = 2 if name in ('刺耳聲', '金屬音', '假哭', '酸液炸彈') else 1
+                debuffs.append((t + BUFF_DURATION_SEC, stages))
+            elif sk['prio'] == 1 and not sk['weather']:
+                if name in ('健美', '劍舞'):
+                    # 兩招共用 2 層上限；任一招施放都刷新整組增益的共同期限。
+                    attack_buff_stacks = min(2, attack_buff_stacks + 1)
+                    attack_buff_expiry = t + BUFF_DURATION_SEC
+                else:
+                    kind = 'spd' if name in SPEED_MOVES or tag == 'buff_spd' or 'speed' in tag else 'atk'
+                    stages = get_buff_stages(name, tag)
+                    available = max(0, 6 - min(6, sum(b[1] for b in buffs)))
+                    if stages and available:
+                        buffs.append((t + BUFF_DURATION_SEC, min(stages, available), kind))
+            elif sk['weather']:
+                buffs.append((t + WEATHER_DURATION_SEC, 0, 'weather'))
+
+            if info['power'] > 0 and info['cat'] in ('物理', '特殊'):
+                stat = atk_stat if info['cat'] == '物理' else spa_stat
+                stab = 1.5 if info['type'] in poke_types else 1.0
+                eff = get_type_multiplier(info['type'], opponent_types or [], opp_imm)
+                item_mult = 1.2 if boosted_type and info['type'] == boosted_type else 1.0
+                power = get_effective_power(info)
+                damage = stat * (power / 100.0) * 1.8 * stab * eff * item_mult * item_all_mult * skill_crit_mult * dmg_mult * info['hits']
+                if is_wb and boss_max_hp > 0:
+                    damage = min(damage, boss_max_hp * (0.92 if ('signature' in tag or power >= 150) else 0.70))
+                total_dmg += damage
+            break
+
+        if not casted and t >= next_atk_t:
+            actual_iv = calc_attack_interval(effective_speed)
+            cur_sp = min(sp_cap, cur_sp + 4.0 * (actual_iv / max(0.1, ref_atk_cd)))
+            total_dmg += base_stat * 0.85 * atk_crit_mult * dmg_mult
+            next_atk_t = t + actual_iv
+
+    return {
+        'sp_cap': int(sp_cap), 'reserve_sp': int(reserve_sp),
+        'core_sp': int(core_sp), 'usable_pool': int(sp_cap - reserve_sp), 'casts': casts,
+        'total_dmg': int(total_dmg), 'avg_dps': round(total_dmg / 300.0, 1),
+        'crit_pct': round(crit_rate * 100, 2)
+    }
+
+def format_move_line(slot_label: str, move_name: str, move_db: dict, cast_cnt: int) -> str:
+    info = get_move(move_db, move_name)
+    if move_name == '鎖定': return f"{slot_label}：`鎖定`【被動｜0 SP｜CD 1s｜常駐（會心率 +20%）】"
+    if move_name == '蓄力': return f"{slot_label}：`蓄力`【主動｜12 SP｜CD 2s｜5分鐘施放 `{cast_cnt}` 次】"
+    if info['cat']=='變化' and info['tag']!='heal' and info['power']<=0:
+        dur=f"{int(WEATHER_DURATION_SEC)}s" if (move_name in WEATHER_SET or info['tag']=='weather') else f"{int(BUFF_DURATION_SEC)}s"
+        return f"{slot_label}：`{move_name}`（輔助變化｜耗 `{info['sp']}` SP｜CD `{info['cd']}s`｜持續 {dur}｜施放 `{cast_cnt}` 次）"
+    extra=f"｜{info['hits']}段" if info['hits']>1 else ""
+    if info['pmin']>0 and info['pmax']>=info['pmin']: extra+=f"｜浮動威力 {info['pmin']}-{info['pmax']}（模擬採平均）"
+    if info['condition']: extra+=f"｜條件：{info['condition']}"
+    return f"{slot_label}：`{move_name}`（{info['type']}／{info['cat']}｜威力 {info['power']}{extra}｜命中 {info['accuracy']}｜耗 `{info['sp']}` SP｜CD `{info['cd']}s`｜施放 **`{cast_cnt}` 次**）"
+def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str) -> dict:
+    move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
+    target, opp_target = (pokemon_name or "").strip(), (opponent_name or "").strip()
+    if not target:
+        return {"target_name": "未指定具體寶可夢", "clean_context": "💡 **請提供具體寶可夢名稱**。", "calc_result": "待指定", "filtered_moves": "無", "opponent_info": "無", "recommended_item": "先制之爪"}
+
+    atk_speed = float(re.search(r'攻速\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'攻速\s*(\d+(?:\.\d+)?)', query) else 1.0
+    ref_atk_cd = float(re.search(r'參考(?:間隔|攻速)\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'參考(?:間隔|攻速)\s*(\d+(?:\.\d+)?)', query) else 0.9
+    boost_pills = int(re.search(r'極限(?:提升劑)?\s*(\d)', query).group(1)) if re.search(r'極限(?:提升劑)?\s*(\d)', query) else (5 if 'SP150' in query.upper() else 0)
+    hit_per_sec = float(re.search(r'受擊\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'受擊\s*(\d+(?:\.\d+)?)', query) else 0.0
+    players = max(1, int(re.search(r'(?:人數|參戰)\s*(\d+)', query).group(1))) if re.search(r'(?:人數|參戰)\s*(\d+)', query) else 1
+    target_spd_mult = float(re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query) else 1.0
+
+    wb_name = next((b for b in WORLD_BOSS_DB if b != target and (b in opp_target or (b in query and ('打' in query or '世界王' in query)))), "")
+    battle_mode = "世界王" if ('世界王' in query or wb_name) else ("PvP" if any(k in query.upper() for k in ("PVP", "LMS", "WOP")) else "PvE")
+    user_item, boosted_type = ("先制之爪", "") if '先制之爪' in query else next(((k, v) for k, v in TYPE_BOOST_ITEMS.items() if k in query), (next((i for i in OTHER_SPECIFIED_ITEMS if i in query), ""), ""))
+    if not user_item:
+        user_item = "先制之爪"
+
+    poke_context = '\n'.join([s.strip() for s in re.split(r'(?=- 【資料來源：)', context) if re.search(rf'【寶可夢：\s*{re.escape(target)}\s*】', s)])
+    # 固定採 Lv.100、IV 31、EV 0、中性性格：最終速度 = 2 × 速度種族值 + 36。
+    base_speed_match = re.search(r'種族值：[^\n]*?速度\s*(\d+)', poke_context)
+    base_speed = int(base_speed_match.group(1)) if base_speed_match else None
+    effective_speed = (2 * base_speed + 36) if base_speed is not None else None
+    opp_context = '\n'.join([s.strip() for s in re.split(r'(?=- 【資料來源：)', context) if opp_target and re.search(rf'【寶可夢：\s*{re.escape(opp_target)}\s*】', s)])
+    type_m = re.search(r'屬性：([^\n]+)', poke_context)
+    poke_types = [t.strip() for t in re.split(r'[/／、,，\s]+', type_m.group(1)) if t.strip()] if type_m else []
+
+    opp_weak_types, opp_immune_types, boss_max_hp, opponent_info = set(), set(), 0, "無特定對手（通用 PvE 配置）"
+    if wb_name:
+        b_types, b_imm, hp_mult, base_hp, extra_hp = WORLD_BOSS_DB[wb_name]
+        opp_immune_types, opp_weak_types = set(b_imm), calc_opponent_weaknesses(b_types) - set(b_imm)
+        boss_max_hp = (base_hp + (players - 1) * extra_hp) * hp_mult
+        opponent_info = f"世界王 **{wb_name}**（有效弱點：**{'、'.join(opp_weak_types)}**｜{players}人總HP：`{boss_max_hp:,}`）"
+    elif opp_target and opp_context:
+        o_abil_m, o_type_m = re.search(r'特性：([^\n]+)', opp_context), re.search(r'屬性：([^\n]+)', opp_context)
+        if o_abil_m:
+            for abil, imm in ABILITY_IMMUNITY_CHART.items():
+                if abil in o_abil_m.group(1): opp_immune_types.update(imm)
+        if o_type_m:
+            opp_weak_types = calc_opponent_weaknesses([t.strip() for t in re.split(r'[/／、,，\s]+', o_type_m.group(1)) if t.strip()]) - opp_immune_types
+            opponent_info = f"針對對手 **{opp_target}**（有效弱點：**{'、'.join(opp_weak_types) or '無'}**）"
+
+    atk_match=re.search(r'(?:物攻|攻擊)\s*[:：]?\s*(\d+)',poke_context)
+    spa_match=re.search(r'特攻\s*[:：]?\s*(\d+)',poke_context)
+    atk_val=int(atk_match.group(1)) if atk_match else 100
+    spa_val=int(spa_match.group(1)) if spa_match else 100
+    role, role_tag = ("物攻流", "（玩家指定）") if '物攻' in query else (("特攻流", "（玩家指定）") if '特攻' in query else (("物攻流" if atk_val > spa_val else "特攻流"), "（自動判定）"))
+    calc_result = f"物攻 **{atk_val}** vs 特攻 **{spa_val}** ➔ **{role}**{role_tag}"
+
+    dict_moves_str = (learnset_db or {}).get(target) or ((learnset_db or {}).get(re.sub(r'^超級|[ＸＹXY]$', '', target).strip(), "") if target.startswith('超級') else "")
+    all_moves = [m.strip() for m in re.split(r'[、,，]', dict_moves_str) if m.strip()] if dict_moves_str else ([m.strip() for m in re.split(r'[、,，]', re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', poke_context).group(1)) if m.strip()] if re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', poke_context) else [])
+    # learnset_db 是精簡白名單，缺少時不可依屬性推測可學招式。
+    all_moves=[m for m in all_moves if m in move_db]
+    all_moves_set=set(all_moves)
+
+    opponent_types=[]
+    if wb_name:
+        opponent_types=WORLD_BOSS_DB[wb_name][0]
+    elif opp_context:
+        om=re.search(r'屬性：([^\n]+)',opp_context)
+        if om:
+            opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
+
+    valid_attacks = []
+    for m in all_moves:
+        info = get_move(move_db, m)
+        if not info or info['power'] <= 0 or info['type'] in opp_immune_types:
+            continue
+        if role == "物攻流" and info['cat'] != '物理':
+            continue
+        if role == "特攻流" and info['cat'] != '特殊':
+            continue
+        eff_cd = max(info['cd'], STIFFNESS_SEC)
+        stab = info['type'] in poke_types
+        eff = get_type_multiplier(info['type'], opponent_types, opp_immune_types)
+        weak = eff > 1.0
+        power = get_effective_power(info)
+        dps = power * info['hits'] * (1.5 if stab else 1.0) * eff
+        dps *= (1.2 if boosted_type == info['type'] else 1.0)
+        dps *= (1.35 if 'signature' in info['tag'] else 1.0)
+        dps *= (0.9 if info['accuracy'] not in ('必中', '100%', '100') else 1.0)
+        dps /= eff_cd
+        valid_attacks.append({"name":m,"dps":dps,"sp_sec":info['sp']/eff_cd,
+                              "core":stab or weak or 'signature' in info['tag'],
+                              "weak":weak,"power":power,"eff":eff})
+
+    selected = []
+    big_nukes = [a for a in valid_attacks if a["core"] and a["power"] >= 100 and get_move(move_db,a["name"])['sp'] >= 22]
+    core_pool = sorted(big_nukes or [a for a in valid_attacks if a["core"]] or valid_attacks,
+                       key=lambda x:(x["dps"],x["power"]),reverse=True)
+    if core_pool:
+        selected.append(core_pool[0]["name"])
+
+    def first_available(candidates):
+        return next((m for m in candidates if m in all_moves_set and m not in selected),None)
+
+    heals = [m for m in all_moves if (i := get_move(move_db,m)) and is_healing_move(m,i)]
+    atk_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                 (m in (ATK_BUFFS_PHYS if role == '物攻流' else ATK_BUFFS_SPEC) or i['tag'] in ('buff_1','buff_2'))]
+    def_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in DEF_DEBUFFS or 'debuff_def' in i['tag'])]
+    speed_moves = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in SPEED_MOVES or i['tag'] == 'buff_spd')]
+    other_buffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                   (m in OTHER_BUFFS or i['tag'] in ('buff','buff_other','weather','active_double'))]
+    other_debuffs = [m for m in all_moves if (i := get_move(move_db,m)) and
+                     ('debuff' in i['tag'] or m in DEF_DEBUFFS)]
+
+    slot2 = (first_available(heals) or first_available(atk_buffs) or
+             first_available(def_debuffs) or first_available(speed_moves) or
+             first_available(other_buffs) or first_available(other_debuffs))
+    if slot2:
+        selected.append(slot2)
+
+    passive = [m for m in ('鎖定',) if m in all_moves_set]
+    slot3 = (first_available(passive) or first_available(atk_buffs) or
+             first_available(def_debuffs) or first_available(speed_moves) or
+             first_available(other_buffs) or first_available(other_debuffs))
+    if slot3:
+        selected.append(slot3)
+
+    remaining = [a for a in valid_attacks if a["name"] not in selected]
+    counters = sorted([a for a in remaining if a["weak"]],
+                      key=lambda x:(x["eff"],x["dps"]),reverse=True)
+    low_cost = sorted(remaining,
+                      key=lambda x:(get_move(move_db,x["name"])['sp'] <= 22,
+                                    x["dps"]/max(1.0,get_move(move_db,x["name"])['sp'])),
+                      reverse=True)
+    slot4_pool = counters or low_cost
+    if len(selected) < 4 and slot4_pool:
+        selected.append(slot4_pool[0]["name"])
+    if len(selected) < 4:
+        for a in low_cost:
+            if a["name"] not in selected:
+                selected.append(a["name"])
+                if len(selected) == 4:
+                    break
+
+    sim=(simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,atk_val,spa_val,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types,effective_speed)
+         if effective_speed is not None else {'sp_cap':100,'reserve_sp':0,'core_sp':0,'usable_pool':100,'casts':{m:0 for m in selected[:4]},'total_dmg':0,'avg_dps':0.0,'crit_pct':0.0})
+    slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（剋屬／低耗循環）"]
+    move_lines = [format_move_line(slots[i], m, move_db, sim["casts"][m]) for i, m in enumerate(selected[:4])]
+    total_casts = sum(sim["casts"][m] for m in selected[:4] if m != '鎖定')
+    reserve_txt = f"治療預留 `{sim['reserve_sp']} SP`（有治療技能時）" if sim['reserve_sp'] > 0 else "無固定治療預留"
+    core_txt = f"核心技能需求 `{sim['core_sp']} SP`（依冷卻與回能動態保留）" if sim['core_sp'] > 0 else "未設定核心攻擊技能"
+    if effective_speed is not None:
+        report_attack_interval = calc_attack_interval(effective_speed)
+        report_aspd = 200.0 - 50.0 * report_attack_interval
+        sim_report = f"\n📊 **【5 分鐘（300 秒）實戰循環與傷害模擬】**\n* **速度模型**：Lv.100｜IV 31｜EV 0｜中性性格｜速度種族值 `{base_speed}`｜計算速度 `{effective_speed}`｜普攻間隔 `{report_attack_interval * 1000:.1f} ms`｜面板 ASPD `{report_aspd:.2f}`\n* **SP 控制**：上限 `{sim['sp_cap']}`｜{reserve_txt}｜{core_txt}\n* **會心與施放統計**：總會心率 **`{sim['crit_pct']}%`**｜主動技能共施放 **`{total_casts}` 次**\n* **5 分鐘預估總傷**：約 **`{sim['total_dmg']:,}`** 點傷害（平均 DPS：**`{sim['avg_dps']}` / 秒**）"
+    else:
+        sim_report = "\n📊 **【DPS 模擬略過】**：知識庫未提供可辨識的速度種族值；四招推薦仍可正常產生。"
+    keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
+    if not all_moves:
+        move_lines=["資料不足：learnset_db 未提供此寶可夢的可學技能清單，為避免推薦未確認可學的招式，已停止配招計算。"]
+    if not poke_context:
+        keep_lines=["未取得目標寶可夢的專屬圖鑑資料；能力值與屬性未能確認。"]
+    return {"target_name":target,"clean_context":'\n'.join(keep_lines),"calc_result":calc_result,
+            "filtered_moves":('\n'.join(move_lines)+"\n"+sim_report) if all_moves else move_lines[0],
+            "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
+
+# V8：速度由圖鑑速度種族值簡化計算（Lv.100、IV31、EV0、中性性格）；
+# 忽略技能蓄力與所有未確認的速度增益倍率，技能出招後固定鎖定 450ms；
+# 保留原有 0.1 秒時間步進與 SP/DPS 模擬，結果僅供配招參考。
