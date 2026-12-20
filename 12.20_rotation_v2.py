@@ -433,18 +433,22 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                         continue
                 if cur_sp < info['sp']:
                     continue
-                # 非核心技能只能使用核心技能冷卻結束前可回復的盈餘 SP。
+                # 一般情況保留核心與治療 SP；輪替穿插時，只在核心即將轉好（0.5 秒內）才檢查核心 SP。
                 if core and name != core['name']:
-                    recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
-                    projected_natural_sp = recoverable_time * 5.0 * claw_mult
-                    actual_iv = calc_attack_interval(effective_speed)
-                    first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
-                    attack_window = core['next_t'] - first_attack_t - 0.1
-                    projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
-                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
-                    projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
-                    if projected_sp + 1e-9 < core_sp + reserve_sp:
-                        continue
+                    if force_interleave and core['next_t'] - t > 0.5:
+                        pass
+                    else:
+                        recoverable_time = max(0.0, core['next_t'] - t - STIFFNESS_SEC)
+                        projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                        actual_iv = calc_attack_interval(effective_speed)
+                        first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
+                        attack_window = core['next_t'] - first_attack_t - 0.1
+                        projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
+                        projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
+                        projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                        required_sp = core_sp if force_interleave else core_sp + reserve_sp
+                        if projected_sp + 1e-9 < required_sp:
+                            continue
             elif sk['prio'] == 2:
                 if cur_sp < info['sp']:
                     continue
@@ -457,11 +461,13 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 if cur_sp < info['sp']:
                     diagnostics['fourth_skip_unaffordable'] += 1
                     continue
-                # 第四招可讓核心技能最多延後 0.5 秒：
-                # 預測回能區間延伸至「核心 CD 結束 + 0.5 秒」，
-                # 若在這個期限內仍無法補足核心 SP，就不施放第四招。
-                max_core_delay = 0.5
-                forecast_end_t = core['next_t'] + max_core_delay
+                # 輪替穿插時，核心 CD 尚有 0.5 秒以上便允許低耗技能填充；
+                # 核心即將轉好時，仍檢查能否保留核心所需 SP。
+                if force_interleave and core['next_t'] - t > 0.5:
+                    pass
+                else:
+                    max_core_delay = 0.5
+                    forecast_end_t = core['next_t'] + max_core_delay
                 recoverable_time = max(0.0, forecast_end_t - max(t, t + STIFFNESS_SEC))
                 projected_natural_sp = recoverable_time * 5.0 * claw_mult
                 actual_iv = calc_attack_interval(effective_speed)
