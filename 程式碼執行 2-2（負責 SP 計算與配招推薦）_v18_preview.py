@@ -345,7 +345,7 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             healing_ready_steps += 1
             if core and t >= core['next_t']:
                 core_ready_blocked_by_healing_steps += 1
-                if cur_sp >= core_sp:
+                if cur_sp >= core_sp and not core_can_precede_heal:
                     core_affordable_blocked_by_healing_steps += 1
 
         for sk in sorted(active_list, key=scheduler_key):
