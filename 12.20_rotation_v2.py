@@ -779,6 +779,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     opponent_ability_requested = parse_named_list([r'世界王指定特性', r'對手指定特性'])
     specified_errors = []
     opponent_validation_notes = []
+    player_moves_valid = False
 
     if player_moves_requested:
         invalid = [m for m in player_moves_requested if m not in all_moves_set]
@@ -792,6 +793,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                 specified_errors.append("玩家指定技能的第一招必須是有效攻擊技能。")
             elif (role == "物攻流" and first_info['cat'] != '物理') or (role == "特攻流" and first_info['cat'] != '特殊'):
                 specified_errors.append("玩家指定技能的第一招與指定物攻／特攻流派不符。")
+            else:
+                player_moves_valid = True
 
     if player_ability_requested:
         ability_text = re.search(r'特性：([^\n]+)', poke_context)
@@ -907,7 +910,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     if not core_pool:
         selected = []
     # 指定技能通過驗證後，依輸入順序決定技能位置。
-    if player_moves_requested and not specified_errors:
+    if player_moves_valid:
         selected = list(player_moves_requested)
     sim=(simulate_300s(selected[:4],move_db,poke_types,opp_weak_types,opp_immune_types,effective_atk,effective_spa,atk_speed,ref_atk_cd,user_item=='先制之爪',boost_pills,hit_per_sec,battle_mode,target_spd_mult,boss_max_hp,boosted_type,user_item,opponent_types,effective_speed,max_hp)
          if effective_speed is not None else {'sp_cap':100,'reserve_sp':0,'core_sp':0,'usable_pool':100,'casts':{m:0 for m in selected[:4]},'total_dmg':0,'avg_dps':0.0,'crit_pct':0.0})
