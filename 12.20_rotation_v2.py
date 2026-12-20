@@ -52,6 +52,7 @@ OTHER_BUFFS = ['鐵壁', '溶化', '瞬間失憶', '宇宙力量', '屏障', '�
 WEATHER_SET = {'大晴天', '求雨', '沙暴', '冰雹'}
 STIFFNESS_SEC, BUFF_DURATION_SEC, WEATHER_DURATION_SEC, WEATHER_CD_SEC = 0.45, 30.0, 30.0, 45.0
 HEALING_CD_SEC = 10.0
+PLAYER_REACTION_DELAY_SEC = 0.3  # 模擬玩家看到技能就緒後的操作延遲。
 DAMAGE_INTERVAL_SEC = 10.0
 DAMAGE_FRACTION = 0.10
 HEAL_TRIGGER_HP_FRACTION = 0.70
@@ -342,12 +343,12 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             cur_sp += actual_hit_gain
             sp_gain_hit += actual_hit_gain
 
-        if t < stiff_until:
-            continue
-
+        # 自然回 SP 持續累積，不因技能前後搖而停止；SP 上限溢出仍會自然損失。
         natural_gain = min(max(0.0, sp_cap - cur_sp), 0.1 * 5.0 * claw_mult)
         cur_sp += natural_gain
         sp_gain_natural += natural_gain
+        if t < stiff_until:
+            continue
         casted = False
         if core and t >= core['next_t'] and cur_sp < core_sp:
             diagnostics['core_sp_shortage_steps'] += 1
@@ -556,7 +557,8 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
             sp_spent_by_move[name] = sp_spent_by_move.get(name, 0.0) + info['sp']
             if sk['prio'] == 3 and core and core['next_t'] > t:
                 fourth_forecast_casts += 1
-            sk['next_t'] = t + sk['cd']
+            # 技能冷卻結束後保留少量操作反應時間，不要求玩家立即施放。
+            sk['next_t'] = t + sk['cd'] + PLAYER_REACTION_DELAY_SEC
             stiff_until = t + STIFFNESS_SEC
             casts[name] += 1
             casted = True
