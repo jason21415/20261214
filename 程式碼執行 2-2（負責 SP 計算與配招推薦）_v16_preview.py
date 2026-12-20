@@ -757,6 +757,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             "filtered_moves":('\n'.join(move_lines)+"\n"+sim_report) if all_moves else move_lines[0],
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
+# V16：新增 SP 來源、各技能消耗、治療與核心排程衝突、第四招預測統計；不改變原有施放優先規則。
 # V15：在 V14 基礎上納入 t=300.0 的期末受傷事件；期末結算後不再執行戰鬥行動。
 # V12：保留第四招核心預留攔截細部診斷。
 # V9：核心技能冷卻完成且 SP 足夠時優先施放（治療除外）；
