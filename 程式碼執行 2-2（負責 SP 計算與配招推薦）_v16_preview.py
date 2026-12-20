@@ -321,25 +321,27 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 return (1, 0, sk['next_t'])
             return (2 + sk['prio'], sk['sub'], sk['next_t'])
 
+        # 每個 0.1 秒時間步只統計一次治療狀態，避免依技能欄位數重複累加。
+        healing_triggered = (hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION)
+        healing_due = (healing_triggered and any(h['healing'] and t >= h['next_t'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0 for h in active_list))
+        if healing_triggered:
+            healing_trigger_steps += 1
+        if healing_due:
+            healing_ready_steps += 1
+            if core and t >= core['next_t']:
+                core_ready_blocked_by_healing_steps += 1
+
         for sk in sorted(active_list, key=scheduler_key):
             info, name, tag = sk['info'], sk['name'], sk['info']['tag']
             if t < sk['next_t']:
                 continue
             # HP 達門檻且治療 CD 完成時，先保留可用 SP 給治療。
-            healing_triggered = (hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION)
-            healing_due = (healing_triggered and any(h['healing'] and t >= h['next_t'] and get_heal_fraction(h['name'], h['info'], battle_mode, is_wb) > 0 for h in active_list))
-            if healing_triggered:
-                healing_trigger_steps += 1
-            if healing_due:
-                healing_ready_steps += 1
             if healing_due and not sk['healing']:
-                if core and t >= core['next_t']:
-                    core_ready_blocked_by_healing_steps += 1
                 continue
 
             if sk['healing']:
                 if hp_max <= 0 or hp_current > hp_max * HEAL_TRIGGER_HP_FRACTION or cur_sp < info['sp']:
-                    if hp_max > 0 and hp_current <= hp_max * HEAL_TRIGGER_HP_FRACTION and cur_sp < info['sp']:
+                    if healing_due and cur_sp < info['sp']:
                         heal_sp_wait_steps += 1
                         healing_wait_sp_events += 1
                         if core and t >= core['next_t']:
