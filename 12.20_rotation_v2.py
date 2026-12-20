@@ -834,7 +834,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     slots = ["第一招（核心主力）", "第二招（治療／輔助）", "第三招（被動／輔助／補位）", "第四招（剋屬／低耗循環）"]
     move_lines = [format_move_line(slots[i], m, move_db, sim["casts"][m]) for i, m in enumerate(selected[:4])]
     if not core_pool and all_moves:
-        move_lines = ["資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能，為確保第一招固定為攻擊技能，已停止配招計算。"
+        move_lines = ["資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能，為確保第一招固定為攻擊技能，已停止配招計算。"]
     total_casts = sum(sim["casts"][m] for m in selected[:4] if m != '鎖定')
     reserve_txt = f"治療預留 `{sim['reserve_sp']} SP`（有治療技能時）" if sim['reserve_sp'] > 0 else "無固定治療預留"
     core_txt = f"核心技能需求 `{sim['core_sp']} SP`（依冷卻與回能動態保留）" if sim['core_sp'] > 0 else "未設定核心攻擊技能"
