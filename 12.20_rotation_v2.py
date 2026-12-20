@@ -700,7 +700,26 @@ def format_move_line(slot_label: str, move_name: str, move_db: dict, cast_cnt: i
     if info['pmin']>0 and info['pmax']>=info['pmin']: extra+=f"｜浮動威力 {info['pmin']}-{info['pmax']}（模擬採平均）"
     if info['condition']: extra+=f"｜條件：{info['condition']}"
     return f"{slot_label}：`{move_name}`（{info['type']}／{info['cat']}｜威力 {info['power']}{extra}｜命中 {info['accuracy']}｜耗 `{info['sp']}` SP｜CD `{display_cd}s`｜施放 **`{cast_cnt}` 次**）"
-def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str) -> dict:
+def get_full_learnset_moves(data, pokemon: str) -> set:
+    if isinstance(data, dict):
+        raw = data.get(pokemon, "")
+        if isinstance(raw, (list, tuple, set)):
+            return {str(x).strip() for x in raw if str(x).strip()}
+        return {x.strip() for x in re.split(r'[、,，]', str(raw)) if x.strip()}
+    text = str(data or "")
+    if not text or not pokemon:
+        return set()
+    pattern = r'###\s*【寶可夢：\s*' + re.escape(pokemon) + r'\s*】(.*?)(?=\n---\s*\n###\s*【寶可夢：|\Z)'
+    entry = re.search(pattern, text, re.S)
+    if not entry:
+        return set()
+    moves = re.search(r'可學招式（共\s*\d+\s*招）：([^\n]+)', entry.group(1))
+    if not moves:
+        moves = re.search(r'可學招式[^：:\n]*[：:]\s*([^\n]+)', entry.group(1))
+    return {x.strip() for x in re.split(r'[、,，]', moves.group(1)) if x.strip()} if moves else set()
+
+
+def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, full_learnset_data: str) -> dict:
     move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
     target, opp_target = (pokemon_name or "").strip(), (opponent_name or "").strip()
     if not target:
@@ -761,6 +780,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     # learnset_db 是精簡白名單，缺少時不可依屬性推測可學招式。
     all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
+    # 完整庫只用於指定技能驗證；自動配招仍使用精簡版 learnset_db。
+    full_target_moves = get_full_learnset_moves(full_learnset_data, target)
 
     # 集中解析 PvE 指定欄位；未指定時維持原本自動配招。
     def parse_named_list(labels):
@@ -782,19 +803,22 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     player_moves_valid = False
 
     if player_moves_requested:
-        invalid = [m for m in player_moves_requested if m not in all_moves_set]
-        if invalid:
-            specified_errors.append("玩家指定技能無效或不在可學技能清單：" + "、".join(invalid))
-        elif len(player_moves_requested) > 4:
-            specified_errors.append("玩家指定技能最多只能指定四招。")
+        if not full_target_moves:
+            specified_errors.append("玩家指定技能無法確認：未取得該寶可夢的完整可學技能資料。")
         else:
-            first_info = get_move(move_db, player_moves_requested[0])
-            if not first_info or first_info['power'] <= 0 or first_info['cat'] not in ('物理', '特殊'):
-                specified_errors.append("玩家指定技能的第一招必須是有效攻擊技能。")
-            elif (role == "物攻流" and first_info['cat'] != '物理') or (role == "特攻流" and first_info['cat'] != '特殊'):
-                specified_errors.append("玩家指定技能的第一招與指定物攻／特攻流派不符。")
+            invalid = [m for m in player_moves_requested if m not in full_target_moves or m not in move_db]
+            if invalid:
+                specified_errors.append("玩家指定技能無效或不在完整可學技能／技能資料庫：" + "、".join(invalid))
+            elif len(player_moves_requested) > 4:
+                specified_errors.append("玩家指定技能最多只能指定四招。")
             else:
-                player_moves_valid = True
+                first_info = get_move(move_db, player_moves_requested[0])
+                if not first_info or first_info['power'] <= 0 or first_info['cat'] not in ('物理', '特殊'):
+                    specified_errors.append("玩家指定技能的第一招必須是有效攻擊技能。")
+                elif (role == "物攻流" and first_info['cat'] != '物理') or (role == "特攻流" and first_info['cat'] != '特殊'):
+                    specified_errors.append("玩家指定技能的第一招與指定物攻／特攻流派不符。")
+                else:
+                    player_moves_valid = True
 
     if player_ability_requested:
         ability_text = re.search(r'特性：([^\n]+)', poke_context)
@@ -814,14 +838,15 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     # 對手指定資料先驗證；目前不建立完整敵方 AI。
     if opponent_moves_requested:
-        opp_learnset = (learnset_db or {}).get(opp_target, "") if opp_target else ""
-        opp_move_line = re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', opp_context)
-        known_opp_moves = set(x.strip() for x in re.split(r'[、,，]', opp_learnset or (opp_move_line.group(1) if opp_move_line else "")) if x.strip())
-        invalid = [m for m in opponent_moves_requested if m not in move_db or (known_opp_moves and m not in known_opp_moves)]
-        if invalid:
-            specified_errors.append("對手指定技能無效或不在可確認的技能清單：" + "、".join(invalid))
-        elif not known_opp_moves and not wb_name:
-            opponent_validation_notes.append("對手指定技能存在於技能資料庫，但缺少可學技能清單，無法確認是否可學。")
+        boss_lookup = re.sub(r'^原始', '', opp_target) if opp_target else ""
+        known_opp_moves = (get_full_learnset_moves(full_learnset_data, opp_target)
+                           or get_full_learnset_moves(full_learnset_data, boss_lookup))
+        if known_opp_moves:
+            invalid = [m for m in opponent_moves_requested if m not in move_db or m not in known_opp_moves]
+            if invalid:
+                specified_errors.append("對手指定技能無效或不在完整可學技能／技能資料庫：" + "、".join(invalid))
+        else:
+            opponent_validation_notes.append("對手指定技能未取得完整可學技能資料，無法確認是否合法。")
         opponent_validation_notes.append("對手指定技能已解析；尚未納入敵方攻擊排程。")
 
     if opponent_ability_requested:
