@@ -714,7 +714,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     players = max(1, int(re.search(r'(?:人數|參戰)\s*(\d+)', query).group(1))) if re.search(r'(?:人數|參戰)\s*(\d+)', query) else 1
     target_spd_mult = float(re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query) else 1.0
 
-    wb_name = next((b for b in WORLD_BOSS_DB if b != target and (b in opp_target or (b in query and ('打' in query or '世界王' in query)))), "")
+    wb_name = next((b for b in WORLD_BOSS_DB if b != target and (b in opp_target or (b == '原始固拉多' and '固拉多' in opp_target and '世界王' in query) or (b in query and ('打' in query or '世界王' in query)))), "")
     battle_mode = "世界王" if ('世界王' in query or wb_name) else ("PvP" if any(k in query.upper() for k in ("PVP", "LMS", "WOP")) else "PvE")
     user_item, boosted_type = ("先制之爪", "") if '先制之爪' in query else next(((k, v) for k, v in TYPE_BOOST_ITEMS.items() if k in query), (next((i for i in OTHER_SPECIFIED_ITEMS if i in query), ""), ""))
     if not user_item:
