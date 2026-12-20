@@ -873,8 +873,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         move_lines=["資料不足：learnset_db 未提供此寶可夢的可學技能清單，為避免推薦未確認可學的招式，已停止配招計算。"]
     if not poke_context:
         keep_lines=["未取得目標寶可夢的專屬圖鑑資料；能力值與屬性未能確認。"]
+    opponent_line = f"**對手：** {opponent_info}"
     return {"target_name":target,"clean_context":'\n'.join(keep_lines),"calc_result":calc_result,
-            "filtered_moves":('\n'.join(move_lines)+"\n"+sim_report) if all_moves else move_lines[0],
+            "filtered_moves":(opponent_line+"\n"+'\n'.join(move_lines)+"\n"+sim_report) if all_moves else (opponent_line+"\n"+move_lines[0]),
             "opponent_info":opponent_info,"recommended_item":user_item or "先制之爪"}
 
 # V19：只增加 HP 40%～60% 時核心技能 SP 是否足以兼顧治療的診斷；不改變戰鬥規則。
