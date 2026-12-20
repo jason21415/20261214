@@ -461,58 +461,56 @@ def simulate_300s(moves: list, move_db: dict, poke_types: list, opp_weak: set, o
                 if cur_sp < info['sp']:
                     diagnostics['fourth_skip_unaffordable'] += 1
                     continue
-                # 輪替穿插時，核心 CD 尚有 0.5 秒以上便允許低耗技能填充；
-                # 核心即將轉好時，仍檢查能否保留核心所需 SP。
-                if force_interleave and core['next_t'] - t > 0.5:
-                    pass
-                else:
+                # 強制穿插期間，核心 CD 尚有 0.5 秒以上時允許技能消耗 SP；
+                # 核心即將轉好時，才套用原本的核心 SP 預留預測。
+                if not (force_interleave and core['next_t'] - t > 0.5):
                     max_core_delay = 0.5
                     forecast_end_t = core['next_t'] + max_core_delay
-                recoverable_time = max(0.0, forecast_end_t - max(t, t + STIFFNESS_SEC))
-                projected_natural_sp = recoverable_time * 5.0 * claw_mult
-                actual_iv = calc_attack_interval(effective_speed)
-                # 普攻回 SP 依下一次普攻時間相位估算，保守扣除 0.1 秒。
-                first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
-                attack_window = forecast_end_t - first_attack_t - 0.1
-                projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
-                projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
-                projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
-                fourth_forecast_checks += 1
-                fourth_forecast_sp_sum += projected_sp
-                if projected_sp + 1e-9 < core_sp + reserve_sp:
-                    diagnostics['fourth_skip_core_reserve'] += 1
-                    required_sp = core_sp + reserve_sp
-                    shortfall = required_sp - projected_sp
-                    time_to_core = max(0.0, core['next_t'] - t)
-                    diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
-                    diagnostics['fourth_skip_cost_sum'] += info['sp']
-                    diagnostics['fourth_skip_time_to_core_sum'] += time_to_core
-                    diagnostics['fourth_skip_natural_sp_sum'] += projected_natural_sp
-                    diagnostics['fourth_skip_normal_sp_sum'] += projected_normal_sp
-                    diagnostics['fourth_skip_projected_sp_sum'] += projected_sp
-                    diagnostics['fourth_skip_shortfall_sum'] += shortfall
-                    for key, value in (
-                        ('fourth_skip_cur_sp', cur_sp),
-                        ('fourth_skip_projected_sp', projected_sp),
-                        ('fourth_skip_shortfall', shortfall)
-                    ):
-                        min_key, max_key = key + '_min', key + '_max'
-                        diagnostics[min_key] = value if diagnostics[min_key] is None else min(diagnostics[min_key], value)
-                        diagnostics[max_key] = value if diagnostics[max_key] is None else max(diagnostics[max_key], value)
-                    if len(diagnostics['fourth_skip_samples']) < 5:
-                        diagnostics['fourth_skip_samples'].append({
-                            't': round(t, 1),
-                            'cur_sp': round(cur_sp, 1),
-                            'fourth_cost': round(info['sp'], 1),
-                            'core_cd_left': round(time_to_core, 1),
-                            'natural_sp_forecast': round(projected_natural_sp, 1),
-                            'normal_sp_forecast': round(projected_normal_sp, 1),
-                            'projected_sp': round(projected_sp, 1),
-                            'required_sp': round(required_sp, 1),
-                            'shortfall': round(shortfall, 1)
-                        })
-                    continue
-                fourth_forecast_passes += 1
+                    recoverable_time = max(0.0, forecast_end_t - max(t, t + STIFFNESS_SEC))
+                    projected_natural_sp = recoverable_time * 5.0 * claw_mult
+                    actual_iv = calc_attack_interval(effective_speed)
+                    # 普攻回 SP 依下一次普攻時間相位估算，保守扣除 0.1 秒。
+                    first_attack_t = max(next_atk_t, t + STIFFNESS_SEC)
+                    attack_window = forecast_end_t - first_attack_t - 0.1
+                    projected_attack_count = int(attack_window / actual_iv) + 1 if attack_window >= 0 else 0
+                    projected_normal_sp = projected_attack_count * 4.0 * (actual_iv / max(0.1, ref_atk_cd))
+                    projected_sp = cur_sp - info['sp'] + projected_natural_sp + projected_normal_sp
+                    fourth_forecast_checks += 1
+                    fourth_forecast_sp_sum += projected_sp
+                    if projected_sp + 1e-9 < core_sp + reserve_sp:
+                        diagnostics['fourth_skip_core_reserve'] += 1
+                        required_sp = core_sp + reserve_sp
+                        shortfall = required_sp - projected_sp
+                        time_to_core = max(0.0, core['next_t'] - t)
+                        diagnostics['fourth_skip_cur_sp_sum'] += cur_sp
+                        diagnostics['fourth_skip_cost_sum'] += info['sp']
+                        diagnostics['fourth_skip_time_to_core_sum'] += time_to_core
+                        diagnostics['fourth_skip_natural_sp_sum'] += projected_natural_sp
+                        diagnostics['fourth_skip_normal_sp_sum'] += projected_normal_sp
+                        diagnostics['fourth_skip_projected_sp_sum'] += projected_sp
+                        diagnostics['fourth_skip_shortfall_sum'] += shortfall
+                        for key, value in (
+                            ('fourth_skip_cur_sp', cur_sp),
+                            ('fourth_skip_projected_sp', projected_sp),
+                            ('fourth_skip_shortfall', shortfall)
+                        ):
+                            min_key, max_key = key + '_min', key + '_max'
+                            diagnostics[min_key] = value if diagnostics[min_key] is None else min(diagnostics[min_key], value)
+                            diagnostics[max_key] = value if diagnostics[max_key] is None else max(diagnostics[max_key], value)
+                        if len(diagnostics['fourth_skip_samples']) < 5:
+                            diagnostics['fourth_skip_samples'].append({
+                                't': round(t, 1),
+                                'cur_sp': round(cur_sp, 1),
+                                'fourth_cost': round(info['sp'], 1),
+                                'core_cd_left': round(time_to_core, 1),
+                                'natural_sp_forecast': round(projected_natural_sp, 1),
+                                'normal_sp_forecast': round(projected_normal_sp, 1),
+                                'projected_sp': round(projected_sp, 1),
+                                'required_sp': round(required_sp, 1),
+                                'shortfall': round(shortfall, 1)
+                            })
+                        continue
+                    fourth_forecast_passes += 1
 
             if name == fourth_name:
                 diagnostics['fourth_cast_sp_min'] = cur_sp if diagnostics['fourth_cast_sp_min'] is None else min(diagnostics['fourth_cast_sp_min'], cur_sp)
