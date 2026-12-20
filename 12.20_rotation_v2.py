@@ -708,7 +708,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     atk_speed = float(re.search(r'攻速\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'攻速\s*(\d+(?:\.\d+)?)', query) else 1.0
     ref_atk_cd = float(re.search(r'參考(?:間隔|攻速)\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'參考(?:間隔|攻速)\s*(\d+(?:\.\d+)?)', query) else 0.9
-    boost_pills = int(re.search(r'極限(?:提升劑)?\s*(\d)', query).group(1)) if re.search(r'極限(?:提升劑)?\s*(\d)', query) else (5 if 'SP150' in query.upper() else 0)
+    sp_match = re.search(r'(?:SP\s*(\d+)|(\d+)\s*SP)', query, re.I)
+    boost_pills = max(0, min(5, (int(sp_match.group(1) or sp_match.group(2)) - 100) // 10)) if sp_match else (int(re.search(r'極限(?:提升劑)?\s*(\d)', query).group(1)) if re.search(r'極限(?:提升劑)?\s*(\d)', query) else 0)
     hit_per_sec = float(re.search(r'受擊\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'受擊\s*(\d+(?:\.\d+)?)', query) else 0.0
     players = max(1, int(re.search(r'(?:人數|參戰)\s*(\d+)', query).group(1))) if re.search(r'(?:人數|參戰)\s*(\d+)', query) else 1
     target_spd_mult = float(re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query).group(1)) if re.search(r'王攻速(?:倍率)?\s*(\d+(?:\.\d+)?)', query) else 1.0
@@ -763,10 +764,13 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     # 集中解析 PvE 指定欄位；未指定時維持原本自動配招。
     def parse_named_list(labels):
+        all_labels = [r'玩家指定技能', r'指定技能', r'玩家指定特性', r'指定特性',
+                      r'對手指定技能', r'世界王指定技能', r'對手指定特性', r'世界王指定特性']
         for label in labels:
-            match = re.search(label + r'\\s*[：:]\\s*([^\\n]+)', query, re.I)
+            pattern = re.escape(label) + r'\s*[：:]\s*(.*?)(?=\s+(?:' + '|'.join(all_labels) + r')\s*[：:]|$)'
+            match = re.search(pattern, query, re.I | re.S)
             if match:
-                return [x.strip() for x in re.split(r'[、,，；;]+', match.group(1)) if x.strip()]
+                return [x.strip() for x in re.split(r'[、,，；;]+', match.group(1).strip()) if x.strip()]
         return []
 
     player_moves_requested = parse_named_list([r'玩家指定技能', r'指定技能'])
