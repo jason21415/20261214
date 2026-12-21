@@ -401,13 +401,29 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         selected[index] = requested or next((name for name in pool
                                              if name not in selected), None)
 
+    # 備選技能必須與主技能屬於相同功能類別，避免治療技搭配天氣技等不相近的替代方案。
+    weather_moves = {'大晴天', '求雨', '沙暴', '冰雹'}
+    def backup_group(index, name):
+        if not name: return ''
+        if index in (0, 3): return 'attack'
+        if is_healing_move(name, get_move(move_db, name)): return 'heal'
+        if name in atk_buffs: return 'atk_buff'
+        if name in def_debuffs: return 'def_debuff'
+        if name in speed_moves: return 'speed'
+        if name in weather_moves: return 'weather'
+        if name in other_buffs: return 'other_buff'
+        if name in other_debuffs: return 'other_debuff'
+        return 'other'
+
     reserved_names = {name for name in selected if name}
     if player_moves_valid: reserved_names.update(player_moves_requested)
     backups = []
     for index, pool in enumerate(slot_pools):
         primary = selected[index]
+        group = backup_group(index, primary)
         backup = next((name for name in pool
-                       if name != primary and name not in reserved_names), None)
+                       if name != primary and name not in reserved_names
+                       and backup_group(index, name) == group), None) if group else None
         backups.append(backup)
         if backup: reserved_names.add(backup)
 
@@ -423,6 +439,28 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         move_lines = ["資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能，已停止配招。"]
     if not all_moves:
         move_lines = ["資料不足：learnset_db 未提供此寶可夢的可學技能清單，為避免推薦未確認可學的招式，已停止配招。"]
+
+    # 天氣衝突只提供提醒，不移除或替換玩家指定技能。
+    weather_needs = {'太陽之力': '大晴天', '葉綠素': '大晴天',
+                     '悠游自如': '求雨', '雨盤': '求雨',
+                     '沙之力': '沙暴', '撥沙': '沙暴',
+                     '雪隱': '冰雹', '冰凍身軀': '冰雹'}
+    ability_line = re.search(r'特性：([^\\n]+)', poke_context)
+    available_abilities = ([x.strip() for x in re.split(r'[/／、,，\\s]+', ability_line.group(1))]
+                           if ability_line else [])
+    weather_notes = []
+    for name in selected:
+        if name not in weather_moves:
+            continue
+        for ability, required_weather in weather_needs.items():
+            if ability in available_abilities and name != required_weather:
+                prefix = "玩家指定技能" if name in player_moves_requested else "目前推薦技能"
+                weather_notes.append(
+                    f"{prefix}{name}與特性{ability}的天氣需求不同；"
+                    f"{ability}需要{required_weather}。技能保留不替換，僅提醒可能的效果衝突。"
+                )
+    if weather_notes:
+        move_lines.append("**天氣相容性提醒：** " + "；".join(unique_moves(weather_notes)))
 
     keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
     if not poke_context:
