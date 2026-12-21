@@ -179,13 +179,13 @@ def get_full_learnset_moves(data, pokemon: str) -> set:
     text = str(data or "")
     if not text:
         return set()
-    pattern = r'【寶可夢：\\s*' + re.escape(pokemon.strip()) + r'\\s*】(.*?)(?=\\n\\s*(?:-\\s*【資料來源：|#{1,6}\\s*【寶可夢：|【寶可夢：)|\\Z)'
+    pattern = r'【寶可夢：\s*' + re.escape(pokemon.strip()) + r'\s*】(.*?)(?=\n\s*(?:-\s*【資料來源：|#{1,6}\s*【寶可夢：|【寶可夢：)|\Z)'
     entry = re.search(pattern, text, re.S)
     if not entry:
         return set()
-    moves = re.search(r'(?:可學招式|可學技能)（共\\s*\\d+\\s*招）：([^\\n]+)', entry.group(1))
+    moves = re.search(r'(?:可學招式|可學技能)（共\s*\d+\s*招）：([^\n]+)', entry.group(1))
     if not moves:
-        moves = re.search(r'(?:可學招式|可學技能)[^：:\\n]*[：:]\\s*([^\\n]+)', entry.group(1))
+        moves = re.search(r'(?:可學招式|可學技能)[^：:\n]*[：:]\s*([^\n]+)', entry.group(1))
     return {x.strip() for x in re.split(r'[、,，]', moves.group(1)) if x.strip()} if moves else set()
 
 def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, full_learnset_data: str) -> dict:
