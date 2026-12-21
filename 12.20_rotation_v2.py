@@ -187,7 +187,18 @@ def get_full_learnset_moves(data, pokemon: str) -> set:
     return set()
 
 
-def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, full_learnset_data: str = "") -> dict:
+def main(
+    query: str,
+    pokemon_name: str,
+    opponent_name: str,
+    move_db_data: dict,
+    learnset_db: dict,
+    context: str,
+    player_moves: list,
+    opponent_moves: list,
+    player_abilities: list,
+    opponent_abilities: list
+) -> dict:
     move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
     target, opp_target = (pokemon_name or "").strip(), (opponent_name or "").strip()
     if not target:
