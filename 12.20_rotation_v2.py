@@ -420,16 +420,30 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     if not selected[0]:
         selected[0] = next((name for name in core_candidates if name not in reserved_names), None)
 
-    # 第二招只安排治療；第三招安排增益與其他輔助。
-    selected[1] = next((name for name in valid_specified_moves
-                        if is_healing_move(name, get_move(move_db, name))), None)
+    # 玩家指定技能先佔用可用欄位；沒有指定治療時，不讓自動治療搶走指定輔助的位置。
+    specified_support = [
+        name for name in valid_specified_moves
+        if name != selected[0]
+        and get_move(move_db, name)['power'] <= 0
+    ]
+    specified_heal = next((name for name in specified_support
+                           if is_healing_move(name, get_move(move_db, name))), None)
+    selected[1] = specified_heal or next(
+        (name for name in specified_support
+         if not is_healing_move(name, get_move(move_db, name))), None
+    )
     if not selected[1]:
         selected[1] = next((name for name in support_candidates if name not in reserved_names), None)
 
-    slot3_requested = [name for name in valid_specified_moves
-                       if name != selected[0] and name in slot3_candidates]
-    selected[2] = slot3_requested[0] if slot3_requested else next(
-        (name for name in slot3_candidates if name not in reserved_names), None)
+    remaining_specified_support = [name for name in specified_support if name != selected[1]]
+    slot3_requested = [name for name in remaining_specified_support
+                       if name in slot3_candidates]
+    selected[2] = (slot3_requested[0] if slot3_requested
+                   else next((name for name in remaining_specified_support
+                              if name not in selected), None))
+    if not selected[2]:
+        selected[2] = next((name for name in slot3_candidates
+                            if name not in reserved_names and name not in selected), None)
 
     if has_specific_opponent:
         selected[3] = next((name for name in valid_specified_moves
@@ -468,7 +482,10 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     move_lines = []
     for index, name in enumerate(selected):
         if not name: continue
-        line = format_move_line(SLOT_NAMES[index], name, move_db)
+        slot_label = SLOT_NAMES[index]
+        if index == 1 and not is_healing_move(name, get_move(move_db, name)):
+            slot_label = '第二招（玩家指定輔助）'
+        line = format_move_line(slot_label, name, move_db)
         if backups[index]:
             line += "\n　" + format_move_line("備選技能", backups[index], move_db)
         move_lines.append(line)
