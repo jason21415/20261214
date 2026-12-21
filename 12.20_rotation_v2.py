@@ -271,7 +271,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     if player_ability_requested:
         ability_text = re.search(r'特性：([^\n]+)', poke_context)
-        available = [x.strip() for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        available = [re.sub(r'[（(].*?[）)]', '', x).strip()
+                     for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
         if len(player_ability_requested) != 1 or player_ability_requested[0] not in available:
             specified_errors.append("玩家指定特性無效或不在該寶可夢的特性清單。")
         else:
@@ -300,16 +301,14 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     if opponent_ability_requested:
         ability_text = re.search(r'特性：([^\n]+)', opp_context)
-        available = [x.strip() for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
+        available = [re.sub(r'[（(].*?[）)]', '', x).strip()
+                     for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
         if wb_name == '原始固拉多':
             available.append('終結之地')
         if len(opponent_ability_requested) != 1 or opponent_ability_requested[0] not in available:
             specified_errors.append("對手指定特性無效或不在可確認的特性清單。")
         else:
             opponent_validation_notes.append("對手指定特性：" + opponent_ability_requested[0] + "（已驗證；不納入本次配招）。")
-
-    if specified_errors:
-        opponent_validation_notes.extend(specified_errors)
 
     valid_attacks = []
     for name in all_moves:
@@ -369,7 +368,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     )] if has_specific_opponent else []
 
     if player_moves_requested:
-        if not full_target_moves:
+        if len(player_moves_requested) != len(set(player_moves_requested)):
+            specified_errors.append("玩家指定技能不可重複。")
+        elif not full_target_moves:
             specified_errors.append("玩家指定技能無法確認：未取得該寶可夢的完整可學技能資料。")
         else:
             invalid = [name for name in player_moves_requested
@@ -403,6 +404,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
 
     # 備選技能必須與主技能屬於相同功能類別，避免治療技搭配天氣技等不相近的替代方案。
     weather_moves = {'大晴天', '求雨', '沙暴', '冰雹'}
+    terrain_moves = {'電氣場地', '青草場地', '薄霧場地', '精神場地'}
     def backup_group(index, name):
         if not name: return ''
         if index in (0, 3): return 'attack'
@@ -411,6 +413,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         if name in def_debuffs: return 'def_debuff'
         if name in speed_moves: return 'speed'
         if name in weather_moves: return 'weather:' + name
+        if name in terrain_moves: return 'terrain:' + name
         if name in other_buffs: return 'other_buff'
         if name in other_debuffs: return 'other_debuff'
         return 'other'
@@ -445,9 +448,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                      '悠游自如': '求雨', '雨盤': '求雨',
                      '沙之力': '沙暴', '撥沙': '沙暴',
                      '雪隱': '冰雹', '冰凍身軀': '冰雹'}
-    ability_line = re.search(r'特性：([^\\n]+)', poke_context)
+    ability_line = re.search(r'特性：([^\n]+)', poke_context)
     available_abilities = ([re.sub(r'[（(].*?[）)]', '', x).strip()
-                            for x in re.split(r'[/／、,，\\s]+', ability_line.group(1))]
+                            for x in re.split(r'[/／、,，\s]+', ability_line.group(1))]
                             if ability_line else [])
     weather_notes = []
     for name in selected:
@@ -462,6 +465,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                 )
     if weather_notes:
         move_lines.append("**天氣相容性提醒：** " + "；".join(unique_moves(weather_notes)))
+
+    if specified_errors:
+        opponent_validation_notes.extend(specified_errors)
 
     keep_lines = [l for l in poke_context.splitlines() if any(k in l for k in ('屬性：', '特性：', '種族值：', '進化路線'))]
     if not poke_context:
