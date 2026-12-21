@@ -222,9 +222,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         opp_weak_types = calc_opponent_weaknesses(b_types) - opp_immune_types
         opponent_info = f"世界王 **{wb_name}**（有效弱點：**{'、'.join(sorted(opp_weak_types)) or '無'}**）"
     elif opp_target and opp_context:
-        o_abil_m, o_type_m = re.search(r'特性：([^
-]+)', opp_context), re.search(r'屬性：([^
-]+)', opp_context)
+        o_abil_m = re.search(r'特性：([^\\n]+)', opp_context)
+        o_type_m = re.search(r'屬性：([^\\n]+)', opp_context)
         if o_abil_m:
             for abil, imm in ABILITY_IMMUNITY_CHART.items():
                 if abil in o_abil_m.group(1): opp_immune_types.update(imm)
@@ -268,8 +267,6 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     opponent_ability_requested = parse_named_list([r'世界王指定特性', r'對手指定特性'])
     specified_errors = []
     opponent_validation_notes = []
-    player_moves_valid = False
-
     player_moves_valid = False
 
     if player_ability_requested:
