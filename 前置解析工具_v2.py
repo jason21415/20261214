@@ -171,7 +171,7 @@ def extract_labeled_sections(query):
     }
 
     pattern = re.compile(
-        r"(我方技能|敵方技能|我方特性|敵方特性)\\s*[:：]"
+        r"(我方技能|敵方技能|我方特性|敵方特性)\s*[:：]"
     )
 
     matches = list(pattern.finditer(query))
@@ -193,7 +193,7 @@ def parse_labeled_abilities(text):
     """解析明確指定的特性名稱，不自行推測或驗證。"""
     return [
         item.strip().strip("。；;")
-        for item in re.split(r"[、,，;；\\n]+", str(text or ""))
+        for item in re.split(r"[、,，;；\n]+", str(text or ""))
         if item.strip().strip("。；;")
     ]
 
