@@ -254,9 +254,6 @@ def main(
         for ability, immunities in ABILITY_IMMUNITY_CHART.items():
             if ability in opponent_ability_requested:
                 opp_immune_types.update(immunities)
-        if opponent_types:
-            opp_weak_types = calc_opponent_weaknesses(opponent_types) - opp_immune_types
-
     atk_match=re.search(r'(?:物攻|攻擊)\s*[:：]?\s*(\d+)',poke_context)
     spa_match=re.search(r'特攻\s*[:：]?\s*(\d+)',poke_context)
     atk_val=int(atk_match.group(1)) if atk_match else 100
@@ -312,6 +309,9 @@ def main(
         om=re.search(r'屬性：([^\n]+)',opp_context)
         if om:
             opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
+
+    if opponent_ability_requested and opponent_types:
+        opp_weak_types = calc_opponent_weaknesses(opponent_types) - opp_immune_types
 
     # 敵方指定技能只檢查技能規格是否存在，不拿我方 learnset_db 驗證敵方可學資格。
     if opponent_moves_requested:
