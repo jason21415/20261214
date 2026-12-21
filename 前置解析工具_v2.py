@@ -145,6 +145,77 @@ def find_moves(text, move_zh, move_en, move_aliases, move_match_rules):
     return results
 
 
+
+# =========================================================
+# 1-1. 指定欄位解析
+# =========================================================
+
+def mask_pokemon_ranges(text, pokemon_matches):
+    """遮蔽已辨識的寶可夢名稱，保留原始字串位置。"""
+    chars = list(text)
+
+    for item in pokemon_matches:
+        for i in range(item["start"], item["end"]):
+            chars[i] = " "
+
+    return "".join(chars)
+
+
+def extract_labeled_sections(query):
+    """擷取四種明確指定欄位，並保留原始文字位置。"""
+    labels = {
+        "我方技能": "player_moves",
+        "敵方技能": "opponent_moves",
+        "我方特性": "player_abilities",
+        "敵方特性": "opponent_abilities"
+    }
+
+    pattern = re.compile(
+        r"(我方技能|敵方技能|我方特性|敵方特性)\\s*[:：]"
+    )
+
+    matches = list(pattern.finditer(query))
+    sections = {value: "" for value in labels.values()}
+    positions = {}
+
+    for i, match in enumerate(matches):
+        start = match.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(query)
+        key = labels[match.group(1)]
+
+        sections[key] = query[start:end]
+        positions[key] = start
+
+    return sections, positions
+
+
+def parse_labeled_abilities(text):
+    """解析明確指定的特性名稱，不自行推測或驗證。"""
+    return [
+        item.strip().strip("。；;")
+        for item in re.split(r"[、,，;；\\n]+", str(text or ""))
+        if item.strip().strip("。；;")
+    ]
+
+
+def find_labeled_moves(text, offset, move_zh, move_en,
+                       move_aliases, move_match_rules):
+    """解析指定技能，並將位置轉回原始 query 的位置。"""
+    results = find_moves(
+        text,
+        move_zh,
+        move_en,
+        move_aliases,
+        move_match_rules
+    )
+
+    for item in results:
+        item["start"] += offset
+        item["end"] += offset
+
+    return results
+
+
 # =========================================================
 # 2. 寶可夢名稱索引
 # =========================================================
@@ -770,8 +841,14 @@ def main(
     # 3. 技能名稱辨識
     # =========================================
 
-    matched_moves = find_moves(
+    # 排除已辨識的寶可夢名稱，避免名稱中的文字被誤認為技能
+    move_search_text = mask_pokemon_ranges(
         query,
+        all_matches
+    )
+
+    matched_moves = find_moves(
+        move_search_text,
         move_zh,
         move_en,
         move_aliases,
@@ -789,6 +866,43 @@ def main(
     ]
 
     move_count = len(matched_moves)
+
+    # =========================================
+    # 3-1. 我方／敵方指定技能與特性
+    # =========================================
+
+    sections, label_positions = extract_labeled_sections(query)
+
+    player_moves = []
+    opponent_moves = []
+
+    if "player_moves" in label_positions:
+        player_moves = find_labeled_moves(
+            sections["player_moves"],
+            label_positions["player_moves"],
+            move_zh,
+            move_en,
+            move_aliases,
+            move_match_rules
+        )
+
+    if "opponent_moves" in label_positions:
+        opponent_moves = find_labeled_moves(
+            sections["opponent_moves"],
+            label_positions["opponent_moves"],
+            move_zh,
+            move_en,
+            move_aliases,
+            move_match_rules
+        )
+
+    player_abilities = parse_labeled_abilities(
+        sections["player_abilities"]
+    )
+
+    opponent_abilities = parse_labeled_abilities(
+        sections["opponent_abilities"]
+    )
 
     # =========================================
     # 4. 對戰雙方辨識
@@ -1008,5 +1122,10 @@ def main(
         "matched_moves": matched_moves,
         "move_names": ",".join(move_names) if move_names else "",
         "move_keys": ",".join(move_keys) if move_keys else "",
-        "move_count": move_count
+        "move_count": move_count,
+
+        "player_moves": player_moves,
+        "opponent_moves": opponent_moves,
+        "player_abilities": player_abilities,
+        "opponent_abilities": opponent_abilities
     }
