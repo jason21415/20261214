@@ -456,7 +456,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             if ability in available_abilities and name != required_weather:
                 prefix = "玩家指定技能" if name in player_moves_requested else "目前推薦技能"
                 weather_notes.append(
-                    f"{prefix}{name}與特性{ability}的天氣需求不同；"
+                    f"{prefix}{name}可能與特性{ability}的天氣需求衝突（若實際選用該特性）；"
                     f"{ability}需要{required_weather}。技能保留不替換，僅提醒可能的效果衝突。"
                 )
     if weather_notes:
