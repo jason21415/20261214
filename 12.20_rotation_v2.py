@@ -448,22 +448,24 @@ def main(
     if not selected[1]:
         selected[1] = next((name for name in support_candidates if name not in reserved_names), None)
 
-    remaining_specified_support = [name for name in specified_support if name != selected[1]]
-    slot3_requested = [name for name in remaining_specified_support
-                       if name in slot3_candidates]
-    selected[2] = (slot3_requested[0] if slot3_requested
-                   else next((name for name in remaining_specified_support
-                              if name not in selected), None))
+    # 有指定對手時，先保留符合弱點的指定攻擊技能給第四招。
+    if has_specific_opponent:
+        selected[3] = next((name for name in valid_specified_moves
+                            if name in counter_candidates and name not in selected), None)
+
+    # 其餘玩家指定技能優先安排第三招，不限於輔助技能。
+    remaining_specified = [name for name in valid_specified_moves if name not in selected]
+    selected[2] = next((name for name in remaining_specified
+                        if name in slot3_candidates), None)
+    if not selected[2]:
+        selected[2] = next(iter(remaining_specified), None)
     if not selected[2]:
         selected[2] = next((name for name in slot3_candidates
                             if name not in reserved_names and name not in selected), None)
 
-    if has_specific_opponent:
-        selected[3] = next((name for name in valid_specified_moves
-                            if name in counter_candidates and name not in selected), None)
-        if not selected[3]:
-            selected[3] = next((name for name in counter_candidates
-                                if name not in reserved_names and name not in selected), None)
+    if has_specific_opponent and not selected[3]:
+        selected[3] = next((name for name in counter_candidates
+                            if name not in reserved_names and name not in selected), None)
 
     # 備選技能只從相同功能群組挑選；天氣、場地、干擾及防禦增益不互相替代。
     def backup_group(index, name):
@@ -498,6 +500,8 @@ def main(
         slot_label = SLOT_NAMES[index]
         if index == 1 and not is_healing_move(name, get_move(move_db, name)):
             slot_label = '第二招（玩家指定輔助）'
+        elif index == 2 and name in valid_specified_moves:
+            slot_label = '第三招（玩家指定技能）'
         line = format_move_line(slot_label, name, move_db)
         if backups[index]:
             line += "\n　" + format_move_line("備選技能", backups[index], move_db)
