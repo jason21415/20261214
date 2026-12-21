@@ -247,6 +247,16 @@ def main(
             ) - opp_immune_types
             opponent_info = f"針對對手 **{opp_target}**（有效弱點：**{'、'.join(sorted(opp_weak_types)) or '無'}**）"
 
+    # 額外指定的敵方特性作為戰鬥條件套用，不要求它是對手的原生特性。
+    if opponent_ability_requested:
+        if '神奇守護' in opponent_ability_requested:
+            opponent_has_wonder_guard = True
+        for ability, immunities in ABILITY_IMMUNITY_CHART.items():
+            if ability in opponent_ability_requested:
+                opp_immune_types.update(immunities)
+        if opponent_types:
+            opp_weak_types = calc_opponent_weaknesses(opponent_types) - opp_immune_types
+
     atk_match=re.search(r'(?:物攻|攻擊)\s*[:：]?\s*(\d+)',poke_context)
     spa_match=re.search(r'特攻\s*[:：]?\s*(\d+)',poke_context)
     atk_val=int(atk_match.group(1)) if atk_match else 100
@@ -262,24 +272,26 @@ def main(
     all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
     # 完整庫只用於指定技能驗證；自動配招仍使用精簡版 learnset_db。
-    full_target_moves = (get_full_learnset_moves(full_learnset_data, target)
+    full_target_moves = (get_full_learnset_moves(learnset_db, target)
                          or get_full_learnset_moves(context, target))
 
-    # 集中解析 PvE 指定欄位；未指定時維持原本自動配招。
-    def parse_named_list(labels):
-        all_labels = [r'玩家指定技能', r'指定技能', r'玩家指定特性', r'指定特性',
-                      r'對手指定技能', r'世界王指定技能', r'對手指定特性', r'世界王指定特性']
-        for label in labels:
-            pattern = re.escape(label) + r'\s*[：:]\s*(.*?)(?=\s+(?:' + '|'.join(all_labels) + r')\s*[：:]|$)'
-            match = re.search(pattern, query, re.I | re.S)
-            if match:
-                return [x.strip() for x in re.split(r'[、,，；;]+', match.group(1).strip()) if x.strip()]
-        return []
+    # 指定資料由前置解析工具提供，不再重複解析 query。
+    def get_requested_move_names(items):
+        names = []
+        for item in items or []:
+            if isinstance(item, dict):
+                name = item.get('name') or item.get('matched_name')
+            else:
+                name = item
+            name = str(name or '').strip()
+            if name and name not in names:
+                names.append(name)
+        return names
 
-    player_moves_requested = parse_named_list([r'玩家指定技能', r'指定技能'])
-    player_ability_requested = parse_named_list([r'玩家指定特性', r'指定特性'])
-    opponent_moves_requested = parse_named_list([r'世界王指定技能', r'對手指定技能'])
-    opponent_ability_requested = parse_named_list([r'世界王指定特性', r'對手指定特性'])
+    player_moves_requested = get_requested_move_names(player_moves)
+    opponent_moves_requested = get_requested_move_names(opponent_moves)
+    player_ability_requested = [str(x).strip() for x in (player_abilities or []) if str(x).strip()]
+    opponent_ability_requested = [str(x).strip() for x in (opponent_abilities or []) if str(x).strip()]
     specified_errors = []
     opponent_validation_notes = []
     player_moves_valid = False
@@ -301,31 +313,17 @@ def main(
         if om:
             opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
 
-    # 對手指定資料先驗證；目前不建立完整敵方 AI。
+    # 敵方指定技能只檢查技能規格是否存在，不拿我方 learnset_db 驗證敵方可學資格。
     if opponent_moves_requested:
-        boss_lookup = re.sub(r'^原始', '', opp_target) if opp_target else ""
-        known_opp_moves = (get_full_learnset_moves(full_learnset_data, opp_target)
-                           or get_full_learnset_moves(full_learnset_data, boss_lookup)
-                           or get_full_learnset_moves(context, opp_target)
-                           or get_full_learnset_moves(context, boss_lookup))
-        if known_opp_moves:
-            invalid = [m for m in opponent_moves_requested if m not in move_db or m not in known_opp_moves]
-            if invalid:
-                specified_errors.append("對手指定技能無效或不在完整可學技能／技能資料庫：" + "、".join(invalid))
-        else:
-            opponent_validation_notes.append("對手指定技能未取得完整可學技能資料，無法確認是否合法。")
-        opponent_validation_notes.append("對手指定技能已解析；僅作資料驗證，不參與本次配招。")
+        invalid = [m for m in opponent_moves_requested if m not in move_db]
+        if invalid:
+            specified_errors.append("敵方指定技能缺少技能資料：" + "、".join(invalid))
+        opponent_validation_notes.append("敵方指定技能已解析；作為敵方條件紀錄，不參與我方配招。")
 
     if opponent_ability_requested:
-        ability_text = re.search(r'特性：([^\n]+)', opp_context)
-        available = [re.sub(r'[（(].*?[）)]', '', x).strip()
-                     for x in re.split(r'[/／、,，\s]+', ability_text.group(1)) if x.strip()] if ability_text else []
-        if wb_name == '原始固拉多':
-            available.append('終結之地')
-        if len(opponent_ability_requested) != 1 or opponent_ability_requested[0] not in available:
-            specified_errors.append("對手指定特性無效或不在可確認的特性清單。")
-        else:
-            opponent_validation_notes.append("對手指定特性：" + opponent_ability_requested[0] + "（已驗證；不納入本次配招）。")
+        opponent_validation_notes.append(
+            "敵方指定特性：" + "、".join(opponent_ability_requested) + "（作為敵方戰鬥條件套用）。"
+        )
 
     valid_attacks = []
     for name in all_moves:
@@ -557,3 +555,4 @@ def main(
     }
 
 # 精簡版：PvE 技能推薦器；不進行 SP、速度、治療、傷害或 300 秒戰鬥模擬。
+# 版本備註：V1（接入四個前置解析欄位；修正完整可學技能資料來源）
