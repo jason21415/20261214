@@ -247,13 +247,6 @@ def main(
             ) - opp_immune_types
             opponent_info = f"針對對手 **{opp_target}**（有效弱點：**{'、'.join(sorted(opp_weak_types)) or '無'}**）"
 
-    # 額外指定的敵方特性作為戰鬥條件套用，不要求它是對手的原生特性。
-    if opponent_ability_requested:
-        if '神奇守護' in opponent_ability_requested:
-            opponent_has_wonder_guard = True
-        for ability, immunities in ABILITY_IMMUNITY_CHART.items():
-            if ability in opponent_ability_requested:
-                opp_immune_types.update(immunities)
     atk_match=re.search(r'(?:物攻|攻擊)\s*[:：]?\s*(\d+)',poke_context)
     spa_match=re.search(r'特攻\s*[:：]?\s*(\d+)',poke_context)
     atk_val=int(atk_match.group(1)) if atk_match else 100
@@ -309,6 +302,14 @@ def main(
         om=re.search(r'屬性：([^\n]+)',opp_context)
         if om:
             opponent_types=[x.strip() for x in re.split(r'[/／、,，\s]+',om.group(1)) if x.strip()]
+
+    # 額外指定的敵方特性作為戰鬥條件套用，不要求它是對手的原生特性。
+    if opponent_ability_requested:
+        if '神奇守護' in opponent_ability_requested:
+            opponent_has_wonder_guard = True
+        for ability, immunities in ABILITY_IMMUNITY_CHART.items():
+            if ability in opponent_ability_requested:
+                opp_immune_types.update(immunities)
 
     if opponent_ability_requested and opponent_types:
         opp_weak_types = calc_opponent_weaknesses(opponent_types) - opp_immune_types
