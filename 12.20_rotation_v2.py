@@ -168,23 +168,25 @@ def format_move_line(slot_label: str, move_name: str, move_db: dict) -> str:
 
 
 def get_full_learnset_moves(data, pokemon: str) -> set:
+    if not pokemon or data is None:
+        return set()
     if isinstance(data, dict):
-        raw = data.get(pokemon, "")
+        raw = next((v for k, v in data.items() if str(k).strip() == pokemon.strip()), "")
         if isinstance(raw, (list, tuple, set)):
             return {str(x).strip() for x in raw if str(x).strip()}
         return {x.strip() for x in re.split(r'[、,，]', str(raw)) if x.strip()}
+
     text = str(data or "")
-    if not text or not pokemon:
+    if not text:
         return set()
-    pattern = r'###\s*【寶可夢：\s*' + re.escape(pokemon) + r'\s*】(.*?)(?=\n---\s*\n###\s*【寶可夢：|\Z)'
+    pattern = r'【寶可夢：\\s*' + re.escape(pokemon.strip()) + r'\\s*】(.*?)(?=\\n\\s*(?:-\\s*【資料來源：|#{1,6}\\s*【寶可夢：|【寶可夢：)|\\Z)'
     entry = re.search(pattern, text, re.S)
     if not entry:
         return set()
-    moves = re.search(r'可學招式（共\s*\d+\s*招）：([^\n]+)', entry.group(1))
+    moves = re.search(r'(?:可學招式|可學技能)（共\\s*\\d+\\s*招）：([^\\n]+)', entry.group(1))
     if not moves:
-        moves = re.search(r'可學招式[^：:\n]*[：:]\s*([^\n]+)', entry.group(1))
+        moves = re.search(r'(?:可學招式|可學技能)[^：:\\n]*[：:]\\s*([^\\n]+)', entry.group(1))
     return {x.strip() for x in re.split(r'[、,，]', moves.group(1)) if x.strip()} if moves else set()
-
 
 def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, learnset_db: dict, context: str, full_learnset_data: str) -> dict:
     move_db, query, context = (move_db_data or {}), str(query or ""), str(context or "")
@@ -248,7 +250,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     all_moves=[m for m in all_moves if m in move_db]
     all_moves_set=set(all_moves)
     # 完整庫只用於指定技能驗證；自動配招仍使用精簡版 learnset_db。
-    full_target_moves = get_full_learnset_moves(full_learnset_data, target)
+    full_target_moves = (get_full_learnset_moves(full_learnset_data, target)
+                         or get_full_learnset_moves(context, target))
 
     # 集中解析 PvE 指定欄位；未指定時維持原本自動配招。
     def parse_named_list(labels):
@@ -290,7 +293,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     if opponent_moves_requested:
         boss_lookup = re.sub(r'^原始', '', opp_target) if opp_target else ""
         known_opp_moves = (get_full_learnset_moves(full_learnset_data, opp_target)
-                           or get_full_learnset_moves(full_learnset_data, boss_lookup))
+                           or get_full_learnset_moves(full_learnset_data, boss_lookup)
+                           or get_full_learnset_moves(context, opp_target)
+                           or get_full_learnset_moves(context, boss_lookup))
         if known_opp_moves:
             invalid = [m for m in opponent_moves_requested if m not in move_db or m not in known_opp_moves]
             if invalid:
