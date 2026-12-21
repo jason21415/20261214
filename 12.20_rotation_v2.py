@@ -410,7 +410,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         if name in atk_buffs: return 'atk_buff'
         if name in def_debuffs: return 'def_debuff'
         if name in speed_moves: return 'speed'
-        if name in weather_moves: return 'weather'
+        if name in weather_moves: return 'weather:' + name
         if name in other_buffs: return 'other_buff'
         if name in other_debuffs: return 'other_debuff'
         return 'other'
@@ -446,8 +446,9 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                      '沙之力': '沙暴', '撥沙': '沙暴',
                      '雪隱': '冰雹', '冰凍身軀': '冰雹'}
     ability_line = re.search(r'特性：([^\\n]+)', poke_context)
-    available_abilities = ([x.strip() for x in re.split(r'[/／、,，\\s]+', ability_line.group(1))]
-                           if ability_line else [])
+    available_abilities = ([re.sub(r'[（(].*?[）)]', '', x).strip()
+                            for x in re.split(r'[/／、,，\\s]+', ability_line.group(1))]
+                            if ability_line else [])
     weather_notes = []
     for name in selected:
         if name not in weather_moves:
