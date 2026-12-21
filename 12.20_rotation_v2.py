@@ -391,11 +391,12 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             if not known_moves:
                 specified_errors.append("未取得可學技能清單，僅能依技能資料庫確認指定技能；可學資格尚未驗證。")
             invalid = [name for name in player_moves_requested
-                       if name not in move_db or (known_moves and name not in known_moves)]
+                       if (name not in known_moves if known_moves else name not in move_db)]
             if invalid:
                 specified_errors.append("玩家指定技能無效或不在可確認的可學技能／技能資料庫：" + "、".join(invalid))
+            # 完整可學清單確認可學即可保留；缺少技能規格者不參與欄位分類，改列額外保留區。
             valid_specified_moves = [name for name in player_moves_requested
-                                     if name in move_db and (not known_moves or name in known_moves)]
+                                     if (name in known_moves if known_moves else name in move_db)]
             if len(player_moves_requested) > 4:
                 specified_errors.append("玩家指定技能超過四招；有效技能仍保留，超出位置者列入額外保留區。")
             first = get_move(move_db, player_moves_requested[0]) if player_moves_requested[0] in valid_specified_moves else None
@@ -404,7 +405,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             elif not is_move_compatible(player_moves_requested[0], first, role):
                 specified_errors.append("玩家指定的第一招與目前流派不符；依玩家選擇保留，僅作提醒。")
             incompatible = [name for name in valid_specified_moves
-                            if not is_move_compatible(name, get_move(move_db, name), role)]
+                            if get_move(move_db, name)
+                            and not is_move_compatible(name, get_move(move_db, name), role)]
             if incompatible:
                 specified_errors.append("以下指定技能與目前流派不完全相容，但仍予保留：" + "、".join(incompatible))
 
@@ -424,6 +426,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     specified_support = [
         name for name in valid_specified_moves
         if name != selected[0]
+        and get_move(move_db, name)
         and get_move(move_db, name)['power'] <= 0
     ]
     specified_heal = next((name for name in specified_support
