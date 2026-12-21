@@ -24,8 +24,7 @@ TYPE_IMMUNITY_CHART = {
 ABILITY_IMMUNITY_CHART = {
     '終結之地': {'水'}, '始源之海': {'火'}, '飄浮': {'地面'}, '儲水': {'水'}, '引水': {'水'},
     '乾燥皮膚': {'水'}, '引火': {'火'}, '焦炭': {'火'}, '避雷針': {'電'}, '電氣引擎': {'電'},
-    '蓄電': {'電'}, '食草': {'草'}, '食土': {'地面'},
-    '神奇守護': {'一般', '格鬥', '毒', '地面', '蟲', '鋼', '水', '草', '電', '超能力', '冰', '龍', '妖精'}
+    '蓄電': {'電'}, '食草': {'草'}, '食土': {'地面'}
 }
 TYPE_BOOST_ITEMS = {
     '絲綢圍巾': '一般', '黑帶': '格鬥', '拳頭石板': '格鬥', '銳利鳥嘴': '飛行', '藍天石板': '飛行',
@@ -117,13 +116,13 @@ SPEC_BUFFS = {'蝶舞', '螢火', '詭計', '冥想', '充電光束'}
 BOTH_BUFFS = {'破殼'}
 PHYS_DEF_DEBUFFS = {'刺耳聲', '搖尾巴', '瞪眼'}
 SPEC_DEF_DEBUFFS = {'金屬音', '假哭', '酸液炸彈'}
-GENERIC_SUPPORT = {'鎖定', '聚氣', '高速移動', '岩切', '身體輕量化', '順風',
-                   '鐵壁', '溶化', '瞬間失憶', '宇宙力量', '屏障', '縮入殼中',
-                   '變硬', '蓄力', '大晴天', '求雨', '沙暴', '冰雹', '鬼面',
-                   '電氣場地', '青草場地', '薄霧場地', '精神場地',
-                   '挑釁', '電磁波', '劇毒'}
-SLOT_NAMES = ['第一招（核心主力）', '第二招（治療／輔助）',
-              '第三招（被動／輔助／補位）', '第四招（指定對手剋屬）']
+WEATHER_MOVES = {'大晴天', '求雨', '沙暴', '冰雹'}
+TERRAIN_MOVES = {'電氣場地', '青草場地', '薄霧場地', '精神場地'}
+DISRUPTIVE_MOVES = {'挑釁', '電磁波', '劇毒'}
+DEFENSE_BUFFS = {'鐵壁', '溶化', '瞬間失憶', '宇宙力量', '屏障', '縮入殼中', '變硬', '蓄力'}
+GENERIC_SUPPORT = {'鎖定', '聚氣', '鬼面'}
+SLOT_NAMES = ['第一招（核心主力）', '第二招（治療）',
+              '第三招（增益／輔助／補位）', '第四招（指定對手剋屬）']
 
 
 def is_move_compatible(name: str, info: dict, role: str) -> bool:
@@ -145,11 +144,10 @@ def attack_score(name: str, info: dict, poke_types: list, opponent_types: list,
     multiplier = get_type_multiplier(info['type'], opponent_types, opponent_immunities)
     stab = info['type'] in poke_types
     power = get_effective_power(info) * info.get('hits', 1)
-    accuracy = 1.0 if info.get('accuracy') in ('必中', '100%', '100') else 0.9
     score = power * multiplier * (1.5 if stab else 1.0)
     score *= 1.2 if boosted_type == info['type'] else 1.0
     score *= 1.35 if 'signature' in info.get('tag', '') else 1.0
-    return score * accuracy, multiplier, stab
+    return score, multiplier, stab
 
 
 def format_move_line(slot_label: str, move_name: str, move_db: dict) -> str:
@@ -218,6 +216,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     poke_types = [t.strip() for t in re.split(r'[/／、,，\s]+', type_m.group(1)) if t.strip()] if type_m else []
 
     opp_weak_types, opp_immune_types = set(), set()
+    opponent_has_wonder_guard = False
     opponent_info = "無特定對手（通用 PvE 配置）"
     if wb_name:
         b_types, b_imm = WORLD_BOSS_DB[wb_name][0], WORLD_BOSS_DB[wb_name][1]
@@ -228,6 +227,7 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         o_abil_m = re.search(r'特性：(.+)', opp_context)
         o_type_m = re.search(r'屬性：(.+)', opp_context)
         if o_abil_m:
+            opponent_has_wonder_guard = '神奇守護' in o_abil_m.group(1)
             for abil, imm in ABILITY_IMMUNITY_CHART.items():
                 if abil in o_abil_m.group(1): opp_immune_types.update(imm)
         if o_type_m:
@@ -324,6 +324,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             continue
         score, multiplier, stab = attack_score(name, info, poke_types, opponent_types,
                                                 opp_immune_types, boosted_type)
+        if opponent_has_wonder_guard and multiplier <= 1.0:
+            continue
         valid_attacks.append({'name': name, 'score': score, 'multiplier': multiplier,
                               'weak': multiplier > 1.0, 'stab': stab})
 
@@ -342,7 +344,10 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     compatible_moves = [name for name in all_moves
                         if is_move_compatible(name, get_move(move_db, name), role)]
     heals = [name for name in compatible_moves if is_healing_move(name, get_move(move_db, name))]
-    atk_buffs = [name for name in compatible_moves if name in PHYS_BUFFS | SPEC_BUFFS | BOTH_BUFFS]
+    atk_buffs = [name for name in compatible_moves
+                 if name in PHYS_BUFFS | SPEC_BUFFS | BOTH_BUFFS
+                 or 'buff_atk_phys' in get_move(move_db, name)['tag']
+                 or 'buff_atk_spec' in get_move(move_db, name)['tag']]
     def_debuffs = [
         name for name in compatible_moves
         if name in (PHYS_DEF_DEBUFFS if role == '物攻流' else SPEC_DEF_DEBUFFS)
@@ -352,65 +357,88 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
     ]
     speed_moves = [name for name in compatible_moves
                    if name in {'高速移動', '岩切', '身體輕量化', '順風'}
-                   or get_move(move_db, name)['tag'] == 'buff_spd']
+                   or 'buff_spd' in get_move(move_db, name)['tag']]
+    defense_buffs = [name for name in compatible_moves
+                     if name in DEFENSE_BUFFS or 'buff_def' in get_move(move_db, name)['tag']]
+    weather_candidates = [name for name in compatible_moves if name in WEATHER_MOVES]
+    terrain_candidates = [name for name in compatible_moves if name in TERRAIN_MOVES]
+    disruptive_candidates = [name for name in compatible_moves if name in DISRUPTIVE_MOVES]
     other_buffs = [name for name in compatible_moves
-                   if (name in GENERIC_SUPPORT and name != '鎖定')
-                   or get_move(move_db, name)['tag'] in
-                   ('buff', 'buff_other', 'weather', 'active_double')]
+                   if name in GENERIC_SUPPORT
+                   or get_move(move_db, name)['tag'] in ('buff', 'buff_other', 'active_double')]
     other_debuffs = [name for name in compatible_moves
                      if get_move(move_db, name)['power'] <= 0
                      and 'debuff' in get_move(move_db, name)['tag']
                      and 'debuff_def' not in get_move(move_db, name)['tag']
                      and name not in def_debuffs]
-    support_candidates = unique_moves(heals + atk_buffs + def_debuffs +
-                                      speed_moves + other_buffs + other_debuffs)
+    support_candidates = unique_moves(heals)
     slot3_candidates = unique_moves((['鎖定'] if '鎖定' in all_moves_set else []) +
-                                    atk_buffs + def_debuffs + speed_moves +
-                                    other_buffs + other_debuffs + heals)
+                                    atk_buffs + def_debuffs + defense_buffs + speed_moves +
+                                    other_buffs + other_debuffs + weather_candidates +
+                                    terrain_candidates + disruptive_candidates)
     has_specific_opponent = bool(wb_name or (opp_target and opp_context))
     counter_candidates = [a['name'] for a in sorted(
         [a for a in valid_attacks if a['weak']],
         key=lambda x: (x['multiplier'], x['score']), reverse=True
     )] if has_specific_opponent else []
 
+    valid_specified_moves = []
     if player_moves_requested:
         if len(player_moves_requested) != len(set(player_moves_requested)):
             specified_errors.append("玩家指定技能不可重複。")
-        elif not full_target_moves:
-            specified_errors.append("玩家指定技能無法確認：未取得該寶可夢的完整可學技能資料。")
         else:
+            known_moves = full_target_moves or all_moves_set
+            if not known_moves:
+                specified_errors.append("未取得可學技能清單，僅能依技能資料庫確認指定技能；可學資格尚未驗證。")
             invalid = [name for name in player_moves_requested
-                       if name not in full_target_moves or name not in move_db]
+                       if name not in move_db or (known_moves and name not in known_moves)]
             if invalid:
-                specified_errors.append("玩家指定技能無效或不在完整可學技能／技能資料庫：" + "、".join(invalid))
-            elif len(player_moves_requested) > 4:
-                specified_errors.append("玩家指定技能最多只能指定四招。")
-            else:
-                first = get_move(move_db, player_moves_requested[0])
-                if not first or first['power'] <= 0 or first['cat'] not in ('物理', '特殊'):
-                    specified_errors.append("玩家指定技能的第一招必須是有效攻擊技能。")
-                elif not is_move_compatible(player_moves_requested[0], first, role):
-                    specified_errors.append("玩家指定技能與物攻／特攻流派不符。")
-                else:
-                    incompatible = [name for name in player_moves_requested[1:]
-                                    if not is_move_compatible(name, get_move(move_db, name), role)]
-                    if incompatible:
-                        specified_errors.append("玩家指定技能包含不符合流派的攻擊／增益／減益：" +
-                                                 "、".join(incompatible))
-                    else:
-                        player_moves_valid = True
+                specified_errors.append("玩家指定技能無效或不在可確認的可學技能／技能資料庫：" + "、".join(invalid))
+            valid_specified_moves = [name for name in player_moves_requested
+                                     if name in move_db and (not known_moves or name in known_moves)]
+            if len(player_moves_requested) > 4:
+                specified_errors.append("玩家指定技能超過四招；有效技能仍保留，超出位置者列入額外保留區。")
+            first = get_move(move_db, player_moves_requested[0]) if player_moves_requested[0] in valid_specified_moves else None
+            if not first or first['power'] <= 0 or first['cat'] not in ('物理', '特殊'):
+                specified_errors.append("玩家指定的第一招不是有效攻擊技能；仍保留有效指定技能，第一招改用自動推薦攻擊。")
+            elif not is_move_compatible(player_moves_requested[0], first, role):
+                specified_errors.append("玩家指定的第一招與目前流派不符；依玩家選擇保留，僅作提醒。")
+            incompatible = [name for name in valid_specified_moves
+                            if not is_move_compatible(name, get_move(move_db, name), role)]
+            if incompatible:
+                specified_errors.append("以下指定技能與目前流派不完全相容，但仍予保留：" + "、".join(incompatible))
 
     slot_pools = [core_candidates, support_candidates, slot3_candidates, counter_candidates]
     selected = [None] * 4
-    for index, pool in enumerate(slot_pools):
-        requested = (player_moves_requested[index] if player_moves_valid
-                     and index < len(player_moves_requested) else None)
-        selected[index] = requested or next((name for name in pool
-                                             if name not in selected), None)
+    reserved_names = set(valid_specified_moves)
 
-    # 備選技能必須與主技能屬於相同功能類別，避免治療技搭配天氣技等不相近的替代方案。
-    weather_moves = {'大晴天', '求雨', '沙暴', '冰雹'}
-    terrain_moves = {'電氣場地', '青草場地', '薄霧場地', '精神場地'}
+    # 第一招固定是攻擊；玩家第一招有效且為攻擊時優先保留。
+    if player_moves_requested and player_moves_requested[0] in valid_specified_moves:
+        first_info = get_move(move_db, player_moves_requested[0])
+        if first_info and first_info['power'] > 0 and first_info['cat'] in ('物理', '特殊'):
+            selected[0] = player_moves_requested[0]
+    if not selected[0]:
+        selected[0] = next((name for name in core_candidates if name not in reserved_names), None)
+
+    # 第二招只安排治療；第三招安排增益與其他輔助。
+    selected[1] = next((name for name in valid_specified_moves
+                        if is_healing_move(name, get_move(move_db, name))), None)
+    if not selected[1]:
+        selected[1] = next((name for name in support_candidates if name not in reserved_names), None)
+
+    slot3_requested = [name for name in valid_specified_moves
+                       if name != selected[0] and name in slot3_candidates]
+    selected[2] = slot3_requested[0] if slot3_requested else next(
+        (name for name in slot3_candidates if name not in reserved_names), None)
+
+    if has_specific_opponent:
+        selected[3] = next((name for name in valid_specified_moves
+                            if name in counter_candidates and name not in selected), None)
+        if not selected[3]:
+            selected[3] = next((name for name in counter_candidates
+                                if name not in reserved_names and name not in selected), None)
+
+    # 備選技能只從相同功能群組挑選；天氣、場地、干擾及防禦增益不互相替代。
     def backup_group(index, name):
         if not name: return ''
         if index in (0, 3): return 'attack'
@@ -418,14 +446,15 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
         if name in atk_buffs: return 'atk_buff'
         if name in def_debuffs: return 'def_debuff'
         if name in speed_moves: return 'speed'
-        if name in weather_moves: return 'weather:' + name
-        if name in terrain_moves: return 'terrain:' + name
-        if name in other_buffs: return 'other_buff'
-        if name in other_debuffs: return 'other_debuff'
-        return 'other'
+        if name in WEATHER_MOVES: return 'weather:' + name
+        if name in TERRAIN_MOVES: return 'terrain:' + name
+        if name in DISRUPTIVE_MOVES: return 'disrupt:' + name
+        if name in defense_buffs: return 'defense:' + name
+        if name in other_buffs: return 'other_buff:' + name
+        if name in other_debuffs: return 'other_debuff:' + name
+        return 'other:' + name
 
-    reserved_names = {name for name in selected if name}
-    if player_moves_valid: reserved_names.update(player_moves_requested)
+    reserved_names.update(name for name in selected if name)
     backups = []
     for index, pool in enumerate(slot_pools):
         primary = selected[index]
@@ -444,10 +473,16 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
             line += "\n　" + format_move_line("備選技能", backups[index], move_db)
         move_lines.append(line)
 
-    if not core_pool and all_moves:
-        move_lines = ["資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能，已停止配招。"]
-    if not all_moves:
-        move_lines = ["資料不足：learnset_db 未提供此寶可夢的可學技能清單，為避免推薦未確認可學的招式，已停止配招。"]
+    # 未能自然安排到四個位置的有效玩家指定技能，全部額外列出。
+    extra_specified = [name for name in valid_specified_moves if name not in selected]
+    if extra_specified:
+        move_lines.append("**玩家指定技能（額外保留）：** " +
+                          "、".join(f"`{name}`" for name in extra_specified))
+
+    if not selected[0] and not core_pool and all_moves:
+        move_lines.insert(0, "資料不足：目前可學技能中沒有符合物攻／特攻流派的有效攻擊技能。")
+    if not all_moves and not valid_specified_moves:
+        move_lines = ["資料不足：learnset_db 未提供此寶可夢的可學技能清單，且沒有可確認的玩家指定技能。"]
 
     # 天氣衝突只提供提醒，不移除或替換玩家指定技能。
     weather_needs = {'太陽之力': '大晴天', '葉綠素': '大晴天',
@@ -459,8 +494,8 @@ def main(query: str, pokemon_name: str, opponent_name: str, move_db_data: dict, 
                             for x in re.split(r'[/／、,，\s]+', ability_line.group(1))]
                             if ability_line else [])
     weather_notes = []
-    for name in selected:
-        if name not in weather_moves:
+    for name in selected + extra_specified:
+        if name not in WEATHER_MOVES:
             continue
         for ability, required_weather in weather_needs.items():
             if ability in available_abilities and name != required_weather:
